@@ -12,10 +12,12 @@ final class AppState: ObservableObject {
 
     @Published var patches: [PatchPackage] = []
     @Published var wallpapers: [TendiesWallpaperPackage] = []
-    @Published var activeWallpaperID: String?
+    @Published var stagedWallpaperID: String?
     @Published var backups: [BackupSnapshot] = []
-    @Published var gestaltFlags: [String: Bool] = [:]
+    @Published var gestaltEntries: [GestaltKeyEntry] = []
+    @Published var gestaltBoolFlags: [String: Bool] = [:]
     @Published var temporaryCacheBytes: Int64 = 0
+    @Published var workspaceBytes: Int64 = 0
     @Published var selectedTab: Tab = .home
     @Published var statusBanner: String?
 
@@ -42,23 +44,48 @@ final class AppState: ObservableObject {
     func refreshAll() {
         patches = patchEngine.loadAllPatches()
         wallpapers = wallpaperManager.loadCatalog()
-        activeWallpaperID = wallpaperManager.loadActiveWallpaperID()
+        stagedWallpaperID = wallpaperManager.loadStagedWallpaperID()
         backups = store.loadBackups()
-        gestaltFlags = gestaltEditor.loadExtraFlags()
+        gestaltEntries = gestaltEditor.loadAllEntries()
+        gestaltBoolFlags = gestaltEditor.loadBoolFlags()
         temporaryCacheBytes = store.calculateTemporaryCacheSize()
+        workspaceBytes = store.calculateWorkspaceSize()
     }
 
     func showBanner(_ message: String) {
         statusBanner = message
     }
 
+    // MARK: - Patch (.3105)
+
+    func importPatchArchive(from url: URL) {
+        do {
+            let pkg = try patchEngine.importPatchArchive(from: url)
+            refreshAll()
+            selectedTab = .patches
+            showBanner("Đã giải nén và nhập gói .3105 \"\(pkg.name)\" (\(pkg.mappings.count) tệp ánh xạ).")
+        } catch {
+            showBanner("Không thể nhập .3105: \(error.localizedDescription)")
+        }
+    }
+
     func createPatch(name: String, author: String, description: String) {
         do {
             let pkg = try patchEngine.createPatchWorkspace(name: name, author: author, description: description)
             refreshAll()
-            showBanner("Đã tạo patch \"\(pkg.name)\" tại XynxWorkspace/Patches.")
+            showBanner("Đã tạo workspace patch \"\(pkg.name)\" tại XynxWorkspace/Patches.")
         } catch {
             showBanner("Không thể tạo patch: \(error.localizedDescription)")
+        }
+    }
+
+    func deletePatch(_ package: PatchPackage) {
+        do {
+            try patchEngine.deletePatch(package)
+            refreshAll()
+            showBanner("Đã xóa patch \"\(package.name)\".")
+        } catch {
+            showBanner("Không thể xóa patch: \(error.localizedDescription)")
         }
     }
 
@@ -66,44 +93,42 @@ final class AppState: ObservableObject {
         do {
             let result = try patchEngine.applyPatch(package, values: values)
             refreshAll()
-            showBanner("Đã áp dụng \(result.appliedFiles) file (đã sao lưu \(result.backupSnapshots.count) bản gốc).")
+            showBanner("Đã áp dụng thật \(result.appliedFiles) tệp vào XynxWorkspace/Containers (sao lưu \(result.backupSnapshots.count) bản gốc).")
         } catch {
             showBanner("Lỗi áp dụng patch: \(error.localizedDescription)")
         }
     }
+
+    // MARK: - Wallpapers (.tendies)
 
     func importTendies(from url: URL) {
         do {
             let pkg = try wallpaperManager.importTendiesFile(from: url)
             refreshAll()
             selectedTab = .wallpapers
-            showBanner("Đã nhập hình nền \"\(pkg.displayName)\" (\(pkg.formattedSize)).")
+            showBanner("Đã giải nén \"\(pkg.displayName)\" (\(pkg.entryCount) tệp, SHA-256: \(pkg.shortHash)…).")
         } catch {
             showBanner("Không thể nhập tệp .tendies: \(error.localizedDescription)")
         }
     }
 
-    func applyWallpaper(_ package: TendiesWallpaperPackage) {
+    func stageWallpaper(_ package: TendiesWallpaperPackage) {
         do {
-            let snapshot = try wallpaperManager.applyWallpaper(package)
+            _ = try wallpaperManager.stageWallpaper(package)
             refreshAll()
-            if snapshot != nil {
-                showBanner("Đã áp dụng hình nền \"\(package.displayName)\" (đã tự động sao lưu cấu hình trước đó).")
-            } else {
-                showBanner("Đã áp dụng hình nền \"\(package.displayName)\" vào workspace Xynx.")
-            }
+            showBanner("Đã chọn gói \"\(package.displayName)\" trong workspace. Lưu ý: App Sandbox không có quyền ghi thẳng vào PosterBoard hệ thống.")
         } catch {
-            showBanner("Lỗi áp dụng hình nền: \(error.localizedDescription)")
+            showBanner("Lỗi lưu trạng thái hình nền: \(error.localizedDescription)")
         }
     }
 
-    func removeActiveWallpaper() {
+    func clearStagedWallpaper() {
         do {
-            try wallpaperManager.removeActiveWallpaper()
+            try wallpaperManager.clearStagedWallpaper()
             refreshAll()
-            showBanner("Đã gỡ hình nền đang kích hoạt.")
+            showBanner("Đã bỏ chọn hình nền trong workspace.")
         } catch {
-            showBanner("Không thể gỡ hình nền: \(error.localizedDescription)")
+            showBanner("Không thể bỏ chọn: \(error.localizedDescription)")
         }
     }
 
@@ -111,27 +136,40 @@ final class AppState: ObservableObject {
         do {
             try wallpaperManager.deletePackage(package)
             refreshAll()
-            showBanner("Đã xóa gói \"\(package.displayName)\".")
+            showBanner("Đã xóa gói \"\(package.displayName)\" và dữ liệu đã giải nén.")
         } catch {
             showBanner("Không thể xóa gói hình nền: \(error.localizedDescription)")
         }
     }
 
-    func saveGestaltFlags(_ newFlags: [String: Bool]) {
+    // MARK: - MobileGestalt
+
+    func importMobileGestalt(from url: URL) {
         do {
-            let snapshot = try gestaltEditor.applyFlags(newFlags)
+            _ = try store.importMobileGestalt(from: url)
             refreshAll()
-            showBanner("Đã lưu MobileGestalt (backup: \(snapshot.label)).")
+            selectedTab = .tweaks
+            showBanner("Đã nhập tệp MobileGestalt hợp lệ (\(gestaltEntries.count) khóa đọc được).")
+        } catch {
+            showBanner("Tệp plist không hợp lệ: \(error.localizedDescription)")
+        }
+    }
+
+    func saveGestaltFlags(_ newFlags: [String: Bool], asBinary: Bool) {
+        do {
+            let snapshot = try gestaltEditor.applyBoolFlags(newFlags, saveAsBinary: asBinary)
+            refreshAll()
+            showBanner("Đã ghi tệp MobileGestalt (\(asBinary ? "Binary" : "XML")) và tạo backup \(snapshot.sha256?.prefix(8) ?? "").")
         } catch {
             showBanner("Lỗi lưu MobileGestalt: \(error.localizedDescription)")
         }
     }
 
-    func restoreGestaltBackup(_ snapshot: BackupSnapshot) {
+    func restoreBackup(_ snapshot: BackupSnapshot) {
         do {
-            try store.restoreBackup(snapshot, to: store.gestaltSampleURL)
+            let restored = try store.restoreBackup(snapshot)
             refreshAll()
-            showBanner("Đã khôi phục MobileGestalt từ bản sao lưu.")
+            showBanner("Đã khôi phục tệp tại \(store.relativePath(for: restored)).")
         } catch {
             showBanner("Không thể khôi phục: \(error.localizedDescription)")
         }
@@ -146,7 +184,13 @@ final class AppState: ObservableObject {
         let removed = store.clearTemporaryCache()
         refreshAll()
         let formatted = ByteCountFormatter.string(fromByteCount: removed, countStyle: .file)
-        showBanner("Đã dọn bộ nhớ tạm: \(formatted).")
+        showBanner("Đã dọn bộ nhớ tạm của app: \(formatted).")
+    }
+
+    /// Honest UI/state reload inside the app (does NOT claim to kill SpringBoard).
+    func reloadAppState() {
+        refreshAll()
+        showBanner("Đã tải lại toàn bộ dữ liệu và trạng thái workspace. Lưu ý: iOS App Sandbox không cho phép ép respring SpringBoard mà không có quyền hệ thống.")
     }
 }
 

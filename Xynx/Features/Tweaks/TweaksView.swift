@@ -1,16 +1,20 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct TweaksView: View {
     @EnvironmentObject private var appState: AppState
     @State private var draftFlags: [String: Bool] = [:]
+    @State private var searchKey = ""
     @State private var selectedSegment: TweakSection = .gestalt
     @State private var showXMLPreview = false
     @State private var showDiffSheet = false
+    @State private var showPlistImporter = false
+    @State private var saveAsBinary = false
 
     enum TweakSection: String, CaseIterable, Identifiable {
         case gestalt = "MobileGestalt"
+        case tools = "Hệ thống"
         case icons = "Icon App"
-        case cleaner = "Dọn dẹp"
 
         var id: String { rawValue }
     }
@@ -33,18 +37,18 @@ struct TweaksView: View {
                             badge: "SYSTEM LAB",
                             badgeColor: .xynxAccent,
                             secondaryBadge: selectedSegment.rawValue,
-                            title: "Tinh chỉnh & Giao diện",
-                            subtitle: "Bật cờ MobileGestalt (Dynamic Island…), tùy biến bộ icon riêng và dọn bộ nhớ tạm.",
-                            height: 152
+                            title: "Tinh chỉnh & Kiểm tra",
+                            subtitle: "Đọc/sửa tệp MobileGestalt thật, chuyển đổi XML/Binary plist, dọn cache & kiểm tra giới hạn sandbox.",
+                            height: 150
                         )
 
                         switch selectedSegment {
                         case .gestalt:
                             gestaltSection
+                        case .tools:
+                            toolsSection
                         case .icons:
-                            iconCustomizerSection
-                        case .cleaner:
-                            cleanerSection
+                            iconsSection
                         }
                     }
                     .padding()
@@ -52,8 +56,21 @@ struct TweaksView: View {
             }
             .background(Color.xynxBackground.ignoresSafeArea())
             .navigationTitle("Tinh chỉnh")
-            .onAppear {
-                draftFlags = appState.gestaltFlags
+            .onAppear { draftFlags = appState.gestaltBoolFlags }
+            .onChange(of: appState.gestaltBoolFlags) { draftFlags = $0 }
+            .fileImporter(
+                isPresented: $showPlistImporter,
+                allowedContentTypes: [.propertyList, .xml, .data],
+                allowsMultipleSelection: false
+            ) { result in
+                switch result {
+                case .success(let urls):
+                    if let first = urls.first {
+                        appState.importMobileGestalt(from: first)
+                    }
+                case .failure(let error):
+                    appState.showBanner("Lỗi chọn tệp plist: \(error.localizedDescription)")
+                }
             }
             .sheet(isPresented: $showXMLPreview) {
                 NavigationStack {
@@ -79,184 +96,255 @@ struct TweaksView: View {
     }
 
     private var gestaltSection: some View {
-        let diff = appState.gestaltEditor.computeDiff(newFlags: draftFlags)
+        let diff = appState.gestaltEditor.computeBoolDiff(newFlags: draftFlags)
+        let filteredEntries = appState.gestaltEntries.filter { entry in
+            searchKey.isEmpty || entry.key.localizedCaseInsensitiveContains(searchKey)
+        }
 
         return VStack(spacing: 12) {
             XynxGlassCard(padding: 14) {
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Bản sao MobileGestalt")
-                            .font(.subheadline.weight(.bold))
-                        Text("Luôn tạo bản sao lưu trước khi ghi thay đổi.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(appState.gestaltEditor.hasImportedFile ? "Đã nạp tệp MobileGestalt thật" : "Chưa có tệp MobileGestalt")
+                                .font(.subheadline.weight(.bold))
+                            Text(appState.gestaltEditor.hasImportedFile
+                                 ? "\(appState.gestaltEditor.currentFileFormatLabel()) • SHA-256: \(appState.gestaltEditor.currentSHA256Short())…"
+                                 : "Nhập com.apple.MobileGestalt.plist thật để phân tích & chỉnh sửa.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button {
+                            showPlistImporter = true
+                        } label: {
+                            Label("Nhập", systemImage: "square.and.arrow.down")
+                                .font(.caption.weight(.bold))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .background(Color.xynxAccent.opacity(0.2))
+                                .foregroundStyle(Color.xynxAccent)
+                                .clipShape(Capsule())
+                        }
                     }
-                    Spacer()
-                    Button {
-                        showXMLPreview = true
-                    } label: {
-                        Label("XML", systemImage: "chevron.left.forwardslash.chevron.right")
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .background(Color.white.opacity(0.08))
-                            .clipShape(Capsule())
+
+                    if let fileURL = appState.gestaltEditor.currentFileURL {
+                        HStack(spacing: 10) {
+                            Button {
+                                showXMLPreview = true
+                            } label: {
+                                Label("Xem XML", systemImage: "chevron.left.forwardslash.chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 7)
+                                    .background(Color.white.opacity(0.08))
+                                    .clipShape(Capsule())
+                            }
+
+                            ShareLink(item: fileURL) {
+                                Label("Xuất tệp", systemImage: "square.and.arrow.up")
+                                    .font(.caption.weight(.semibold))
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 7)
+                                    .background(Color.white.opacity(0.08))
+                                    .clipShape(Capsule())
+                            }
+                        }
                     }
                 }
             }
 
-            ForEach(GestaltTweakOption.presets) { option in
-                XynxGlassCard(cornerRadius: 18, padding: 14) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Toggle(isOn: Binding(
-                            get: { draftFlags[option.plistKey] ?? false },
-                            set: { draftFlags[option.plistKey] = $0 }
-                        )) {
-                            HStack(spacing: 12) {
-                                Image(systemName: option.iconName)
-                                    .font(.title3)
-                                    .foregroundStyle(Color.xynxAccent)
-                                    .frame(width: 38, height: 38)
-                                    .background(Color.xynxAccent.opacity(0.14))
-                                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+            if appState.gestaltEditor.hasImportedFile {
+                TextField("Tìm khóa trong MobileGestalt…", text: $searchKey)
+                    .textFieldStyle(.plain)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(Color.xynxCard)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(Color.white.opacity(0.08), lineWidth: 1)
+                    )
 
+                XynxGlassCard(padding: 12) {
+                    Toggle("Lưu ra định dạng Binary Plist", isOn: $saveAsBinary)
+                        .font(.subheadline)
+                        .tint(.xynxAccent)
+                }
+
+                ForEach(filteredEntries.prefix(80)) { entry in
+                    XynxGlassCard(cornerRadius: 16, padding: 12) {
+                        if entry.scope == "CacheExtra" && entry.isBool {
+                            Toggle(isOn: Binding(
+                                get: { draftFlags[entry.key] ?? entry.boolValue ?? false },
+                                set: { draftFlags[entry.key] = $0 }
+                            )) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(option.title)
-                                        .font(.subheadline.weight(.semibold))
-                                    Text(option.subtitle)
-                                        .font(.caption)
+                                    Text(entry.key)
+                                        .font(.system(.caption, design: .monospaced).weight(.semibold))
+                                    Text("\(entry.scope) • \(entry.valueType)")
+                                        .font(.caption2)
                                         .foregroundStyle(.secondary)
                                 }
                             }
-                        }
-                        .tint(.xynxAccent)
-
-                        Text("Key: \(option.plistKey) • \(option.riskNote)")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-
-            HStack(spacing: 12) {
-                Button {
-                    showDiffSheet = true
-                } label: {
-                    Label("Xem Diff (\(diff.count))", systemImage: "doc.text.magnifyingglass")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(Color.white.opacity(0.08))
-                        .foregroundStyle(.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                }
-                .disabled(diff.isEmpty)
-
-                Button {
-                    appState.saveGestaltFlags(draftFlags)
-                } label: {
-                    Label("Lưu & Backup", systemImage: "checkmark.shield.fill")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(diff.isEmpty ? Color.gray.opacity(0.25) : Color.xynxAccent)
-                        .foregroundStyle(diff.isEmpty ? Color.secondary : Color.black)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                }
-                .disabled(diff.isEmpty)
-            }
-        }
-    }
-
-    private var iconCustomizerSection: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-            ForEach(AppIconPreset.defaults) { preset in
-                XynxGlassCard(cornerRadius: 20, padding: 14) {
-                    VStack(spacing: 11) {
-                        ZStack {
-                            if let preview = preset.previewAssetName {
-                                Image(preview)
-                                    .resizable()
-                                    .scaledToFill()
-                                    .frame(width: 78, height: 78)
-                                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                            .stroke(Color.white.opacity(0.16), lineWidth: 1)
-                                    )
-                            } else {
-                                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                    .fill(
-                                        LinearGradient(
-                                            colors: [Color(hex: preset.accentHex), Color(hex: preset.secondaryHex)],
-                                            startPoint: .topLeading,
-                                            endPoint: .bottomTrailing
-                                        )
-                                    )
-                                    .frame(width: 78, height: 78)
-
-                                Image(systemName: preset.symbolName)
-                                    .font(.title.weight(.semibold))
-                                    .foregroundStyle(.white)
+                            .tint(.xynxAccent)
+                        } else {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(entry.key)
+                                        .font(.system(.caption, design: .monospaced).weight(.semibold))
+                                    Text("\(entry.scope) • \(entry.valueType)")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Text(entry.valueDescription)
+                                    .font(.caption2.monospaced())
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
                             }
                         }
-
-                        VStack(spacing: 3) {
-                            XynxBadgePill(
-                                text: preset.styleTag,
-                                color: preset.previewAssetName != nil ? .xynxMagenta : .xynxAccent
-                            )
-                            Text(preset.name)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.white)
-                            Text(preset.targetBundleID)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-
-                        Button {
-                            appState.showBanner("Đã chọn mẫu icon \"\(preset.name)\" cho \(preset.targetBundleID).")
-                        } label: {
-                            Text("Áp dụng mẫu")
-                                .font(.caption.weight(.bold))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 8)
-                                .background(Color.white.opacity(0.09))
-                                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                        }
                     }
+                }
+
+                HStack(spacing: 12) {
+                    Button {
+                        showDiffSheet = true
+                    } label: {
+                        Label("Diff (\(diff.count))", systemImage: "doc.text.magnifyingglass")
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(Color.white.opacity(0.08))
+                            .foregroundStyle(.white)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .disabled(diff.isEmpty)
+
+                    Button {
+                        appState.saveGestaltFlags(draftFlags, asBinary: saveAsBinary)
+                    } label: {
+                        Label("Lưu & Backup", systemImage: "checkmark.shield.fill")
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(diff.isEmpty ? Color.gray.opacity(0.25) : Color.xynxAccent)
+                            .foregroundStyle(diff.isEmpty ? Color.secondary : Color.black)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .disabled(diff.isEmpty)
                 }
             }
         }
     }
 
-    private var cleanerSection: some View {
-        XynxGlassCard(cornerRadius: 22, padding: 22) {
-            VStack(spacing: 12) {
-                Image(systemName: "sparkles")
-                    .font(.largeTitle)
-                    .foregroundStyle(Color.xynxAccent)
-                Text("Dung lượng bộ nhớ tạm")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                Text(ByteCountFormatter.string(fromByteCount: appState.temporaryCacheBytes, countStyle: .file))
-                    .font(.title.weight(.bold))
-                Button {
-                    appState.clearCache()
-                } label: {
-                    Label("Dọn ngay", systemImage: "trash.fill")
-                        .font(.subheadline.weight(.bold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(Color.xynxAccent)
-                        .foregroundStyle(.black)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+    private var toolsSection: some View {
+        VStack(spacing: 12) {
+            XynxGlassCard(padding: 16) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label("Respring / Làm mới giao diện", systemImage: "arrow.clockwise.circle.fill")
+                        .font(.headline)
+                    Text("iOS App Sandbox không cho phép ứng dụng bên thứ ba đóng SpringBoard để respring toàn máy khi không có quyền hệ thống hoặc lỗ hổng thực thi. Nút bên dưới sẽ làm mới thật toàn bộ dữ liệu và cache trong Xynx.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    Button {
+                        appState.reloadAppState()
+                    } label: {
+                        Label("Tải lại dữ liệu Xynx", systemImage: "arrow.triangle.2.circlepath")
+                            .font(.subheadline.weight(.bold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(Color.xynxSecondary.opacity(0.25))
+                            .foregroundStyle(.white)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
                 }
+            }
+
+            XynxGlassCard(padding: 16) {
+                VStack(spacing: 10) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Bộ nhớ tạm ứng dụng")
+                                .font(.headline)
+                            Text("Xóa thật các tệp trong thư mục tmp/ của app")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Text(ByteCountFormatter.string(fromByteCount: appState.temporaryCacheBytes, countStyle: .file))
+                            .font(.headline.monospaced())
+                            .foregroundStyle(Color.xynxAccent)
+                    }
+
+                    Button {
+                        appState.clearCache()
+                    } label: {
+                        Label("Dọn bộ nhớ tạm", systemImage: "trash.fill")
+                            .font(.subheadline.weight(.bold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(Color.xynxAccent)
+                            .foregroundStyle(Color.black)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                }
+            }
+
+            XynxGlassCard(padding: 16) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("Kiểm tra tương thích (chỉ đọc)", systemImage: "shield.lefthalf.filled")
+                        .font(.headline)
+                    LabeledContent("iOS", value: "\(appState.compatibility.osVersion) (\(appState.compatibility.buildNumber))")
+                        .font(.caption)
+                    LabeledContent("Khoảng tham khảo công khai", value: "iOS 15.0 – 27.3")
+                        .font(.caption)
+                    LabeledContent("Trạng thái phiên bản", value: appState.compatibility.isInDocumentedHotd0gVersionRange ? "Nằm trong khoảng" : "Ngoài khoảng")
+                        .font(.caption)
+                    Text(appState.compatibility.hotd0gReferenceNote)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private var iconsSection: some View {
+        XynxGlassCard(padding: 16) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Bộ Icon Xynx")
+                    .font(.headline)
+                Text("Trên iOS tiêu chuẩn, ứng dụng chỉ có thể đổi icon của chính nó qua API chính thức (setAlternateIconName) và không thể thay đổi trực tiếp icon của các app hệ thống khác.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                HStack(spacing: 16) {
+                    VStack(spacing: 6) {
+                        Image("IconObsidianPreview")
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 72, height: 72)
+                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        Text("Obsidian Glass")
+                            .font(.caption.weight(.semibold))
+                    }
+                    VStack(spacing: 6) {
+                        Image("IconNeonPrism")
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 72, height: 72)
+                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        Text("Neon Prism")
+                            .font(.caption.weight(.semibold))
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, 4)
             }
         }
     }
 
     private var diffPreviewSheet: some View {
-        let diff = appState.gestaltEditor.computeDiff(newFlags: draftFlags)
+        let diff = appState.gestaltEditor.computeBoolDiff(newFlags: draftFlags)
         return NavigationStack {
             List(diff) { item in
                 VStack(alignment: .leading, spacing: 6) {

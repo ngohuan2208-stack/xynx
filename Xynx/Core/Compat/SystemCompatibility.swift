@@ -1,7 +1,6 @@
 import Foundation
 import UIKit
 
-/// Represents what level of filesystem access the currently active provider offers.
 enum AccessCapabilityLevel: String, Codable, CaseIterable {
     case workspaceOnly = "workspace_only"
     case bridgedContainer = "bridged_container"
@@ -9,23 +8,13 @@ enum AccessCapabilityLevel: String, Codable, CaseIterable {
     var displayTitle: String {
         switch self {
         case .workspaceOnly:
-            return "Workspace cục bộ"
+            return "App Sandbox"
         case .bridgedContainer:
             return "Bridge mở rộng"
         }
     }
-
-    var badgeColorName: String {
-        switch self {
-        case .workspaceOnly:
-            return "orange"
-        case .bridgedContainer:
-            return "cyan"
-        }
-    }
 }
 
-/// Metadata describing an Application or App Group container.
 struct ContainerDescriptor: Identifiable, Hashable, Codable {
     enum Kind: String, Codable {
         case application = "Application"
@@ -39,12 +28,6 @@ struct ContainerDescriptor: Identifiable, Hashable, Codable {
     let rootURL: URL
 }
 
-/// Abstraction layer decoupling Xynx UI and Patch/Tweak engines from how
-/// container directories are accessed on a given iOS build.
-///
-/// The open-source build ships with `WorkspaceOnlyAccessProvider` so all patch
-/// authoring, plist/JSON editing, backup/restore, and preview workflows run
-/// safely inside the app's own Documents directory.
 protocol SandboxAccessProvider {
     var providerName: String { get }
     var capabilityLevel: AccessCapabilityLevel { get }
@@ -58,11 +41,10 @@ protocol SandboxAccessProvider {
     func deleteItem(at url: URL) throws
 }
 
-/// Default safe provider operating inside `Documents/XynxWorkspace`.
 final class WorkspaceOnlyAccessProvider: SandboxAccessProvider {
-    let providerName: String = "Workspace Provider"
+    let providerName: String = "iOS App Sandbox"
     let capabilityLevel: AccessCapabilityLevel = .workspaceOnly
-    let statusSummary: String = "Chạy an toàn trong thư mục Documents/XynxWorkspace (chưa gắn backend ngoài)."
+    let statusSummary: String = "Ứng dụng chỉ có quyền đọc/ghi thật trong thư mục Documents/XynxWorkspace (không có quyền truy cập container hệ thống hay SpringBoard)."
 
     private let workspaceRoot: URL
     private let fileManager = FileManager.default
@@ -128,29 +110,74 @@ final class WorkspaceOnlyAccessProvider: SandboxAccessProvider {
     }
 }
 
-/// Captures runtime OS version and device metadata for compatibility reporting.
+/// Real device metrics & read-only iOS version-range reference check.
 struct SystemCompatibilityInfo: Equatable {
     let osName: String
     let osVersion: String
+    let majorVersion: Int
+    let minorVersion: Int
+    let patchVersion: Int
     let buildNumber: String
     let deviceModel: String
+    let physicalMemoryBytes: UInt64
+    let freeDiskBytes: Int64
+    let totalDiskBytes: Int64
     let isSimulator: Bool
+
+    /// Read-only comparison against the publicly documented affected iOS version range.
+    /// Does NOT probe, trigger, or integrate any exploit.
+    var isInDocumentedHotd0gVersionRange: Bool {
+        if majorVersion < 15 { return false }
+        if majorVersion > 27 { return false }
+        if majorVersion == 27 && minorVersion > 3 { return false }
+        return true
+    }
+
+    var hotd0gReferenceNote: String {
+        if isSimulator {
+            return "Đang chạy trên iOS Simulator — chỉ đọc thông tin phiên bản, không áp dụng cho môi trường hệ thống thật."
+        }
+        if isInDocumentedHotd0gVersionRange {
+            return "Phiên bản iOS \(osVersion) (\(buildNumber)) nằm trong khoảng phiên bản được tài liệu công khai đề cập (iOS 15.0–27.3). Tuy nhiên bản Xynx này KHÔNG tích hợp và KHÔNG chạy mã khai thác; app vẫn chỉ hoạt động trong App Sandbox."
+        }
+        return "Phiên bản iOS \(osVersion) (\(buildNumber)) nằm ngoài khoảng 15.0–27.3 được tài liệu công khai đề cập. App hoạt động trong App Sandbox tiêu chuẩn."
+    }
+
+    var formattedMemory: String {
+        ByteCountFormatter.string(fromByteCount: Int64(physicalMemoryBytes), countStyle: .memory)
+    }
+
+    var formattedFreeDisk: String {
+        ByteCountFormatter.string(fromByteCount: freeDiskBytes, countStyle: .file)
+    }
+
+    var formattedTotalDisk: String {
+        ByteCountFormatter.string(fromByteCount: totalDiskBytes, countStyle: .file)
+    }
 
     static func current() -> SystemCompatibilityInfo {
         let device = UIDevice.current
-        let version = ProcessInfo.processInfo.operatingSystemVersion
-        let versionString = "\(version.majorVersion).\(version.minorVersion).\(version.patchVersion)"
+        let v = ProcessInfo.processInfo.operatingSystemVersion
+        let versionString = "\(v.majorVersion).\(v.minorVersion).\(v.patchVersion)"
 
         var isSim = false
         #if targetEnvironment(simulator)
         isSim = true
         #endif
 
+        let disk = readDiskSpace()
+
         return SystemCompatibilityInfo(
             osName: device.systemName,
             osVersion: versionString,
+            majorVersion: v.majorVersion,
+            minorVersion: v.minorVersion,
+            patchVersion: v.patchVersion,
             buildNumber: readBuildNumber(),
             deviceModel: readHardwareModel(),
+            physicalMemoryBytes: ProcessInfo.processInfo.physicalMemory,
+            freeDiskBytes: disk.free,
+            totalDiskBytes: disk.total,
             isSimulator: isSim
         )
     }
@@ -173,5 +200,13 @@ struct SystemCompatibilityInfo: Equatable {
             result.append(Character(UnicodeScalar(UInt8(value))))
         }
         return identifier.isEmpty ? UIDevice.current.model : identifier
+    }
+
+    private static func readDiskSpace() -> (free: Int64, total: Int64) {
+        let home = URL(fileURLWithPath: NSHomeDirectory())
+        let values = try? home.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey])
+        let free = values?.volumeAvailableCapacityForImportantUsage ?? 0
+        let total = Int64(values?.volumeTotalCapacity ?? 0)
+        return (free, total)
     }
 }

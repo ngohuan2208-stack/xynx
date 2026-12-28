@@ -10,21 +10,17 @@ struct HomeView: View {
                 VStack(spacing: 16) {
                     XynxBannerHeader(
                         imageName: "HeroBanner",
-                        badge: "XYNX 0.2",
+                        badge: "XYNX 0.3",
                         badgeColor: .xynxAccent,
                         secondaryBadge: appState.accessProvider.capabilityLevel.displayTitle,
-                        title: "Tinh chỉnh & Quản lý iOS",
-                        subtitle: "Hình nền .tendies • Patch .3105 • MobileGestalt Lab • Icon Pack • Sao lưu an toàn",
-                        height: 192
+                        title: "Lõi thực tế & Minh bạch",
+                        subtitle: "Giải nén ZIP thật cho .3105 / .tendies • Sửa & trộn Plist/JSON • Kiểm tra SHA-256 • Không dữ liệu giả",
+                        height: 186
                     )
 
                     deviceStatusCard
-
+                    environmentCheckCard
                     quickActionsGrid
-
-                    featuredWallpaperStrip
-
-                    overviewNoticeCard
                 }
                 .padding()
             }
@@ -50,7 +46,7 @@ struct HomeView: View {
         XynxGlassCard {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Label("Trạng thái thiết bị", systemImage: "iphone.gen3")
+                    Label("Thông số thiết bị thật", systemImage: "iphone.gen3")
                         .font(.headline)
                         .foregroundStyle(.white)
                     Spacer()
@@ -67,10 +63,34 @@ struct HomeView: View {
                 }
 
                 HStack(spacing: 10) {
-                    XynxMetricTile(title: "Hình nền .tendies", value: "\(appState.wallpapers.count) gói", accent: .xynxAccent)
-                    XynxMetricTile(title: "Patch .3105", value: "\(appState.patches.count) gói", accent: .xynxSecondary)
+                    XynxMetricTile(title: "RAM", value: appState.compatibility.formattedMemory)
+                    XynxMetricTile(title: "Trống", value: appState.compatibility.formattedFreeDisk, accent: .xynxEmerald)
+                    XynxMetricTile(title: "Workspace", value: ByteCountFormatter.string(fromByteCount: appState.workspaceBytes, countStyle: .file), accent: .xynxAccent)
+                }
+
+                HStack(spacing: 10) {
+                    XynxMetricTile(title: ".tendies thật", value: "\(appState.wallpapers.count) gói", accent: .xynxMagenta)
+                    XynxMetricTile(title: ".3105 thật", value: "\(appState.patches.count) gói", accent: .xynxSecondary)
                     XynxMetricTile(title: "Sao lưu", value: "\(appState.backups.count)", accent: .xynxEmerald)
                 }
+            }
+        }
+    }
+
+    private var environmentCheckCard: some View {
+        XynxGlassCard(strokeColor: Color.orange.opacity(0.32), padding: 14) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Label("Kiểm tra khả năng thực thi", systemImage: "checkmark.shield.fill")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.white)
+                    Spacer()
+                    XynxBadgePill(text: "CHỈ ĐỌC", color: .orange)
+                }
+
+                Text(appState.compatibility.hotd0gReferenceNote)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -78,8 +98,8 @@ struct HomeView: View {
     private var quickActionsGrid: some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
             actionCard(
-                title: "Hình nền .tendies",
-                subtitle: "Nhập & áp dụng",
+                title: "Nhập .tendies",
+                subtitle: "Giải nén & xem trước",
                 icon: "photo.stack.fill",
                 color: .xynxMagenta
             ) {
@@ -88,16 +108,16 @@ struct HomeView: View {
 
             actionCard(
                 title: "MobileGestalt",
-                subtitle: "Dynamic Island & UI",
-                icon: "capsule.fill",
+                subtitle: "Đọc/sửa plist thật",
+                icon: "doc.badge.gearshape.fill",
                 color: .xynxAccent
             ) {
                 appState.selectedTab = .tweaks
             }
 
             actionCard(
-                title: "Patch .3105",
-                subtitle: "Tạo & áp dụng gói",
+                title: "Nhập .3105",
+                subtitle: "Trộn plist/JSON sâu",
                 icon: "shippingbox.fill",
                 color: .xynxSecondary
             ) {
@@ -111,73 +131,6 @@ struct HomeView: View {
                 color: .orange
             ) {
                 appState.clearCache()
-            }
-        }
-    }
-
-    private var featuredWallpaperStrip: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Hình nền nổi bật")
-                    .font(.headline)
-                    .foregroundStyle(.white)
-                Spacer()
-                Button("Xem tất cả") {
-                    appState.selectedTab = .wallpapers
-                }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Color.xynxAccent)
-            }
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
-                    ForEach(appState.wallpapers.prefix(4)) { pkg in
-                        Button {
-                            appState.selectedTab = .wallpapers
-                        } label: {
-                            ZStack(alignment: .bottomLeading) {
-                                Group {
-                                    if let asset = pkg.previewAssetName {
-                                        Image(asset)
-                                            .resizable()
-                                            .scaledToFill()
-                                    } else {
-                                        LinearGradient(
-                                            colors: [Color.xynxSecondary, Color.xynxAccent],
-                                            startPoint: .topLeading,
-                                            endPoint: .bottomTrailing
-                                        )
-                                    }
-                                }
-                                .frame(width: 126, height: 186)
-                                .clipped()
-
-                                LinearGradient(
-                                    colors: [.clear, .black.opacity(0.75)],
-                                    startPoint: .center,
-                                    endPoint: .bottom
-                                )
-
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(pkg.displayName)
-                                        .font(.caption.weight(.bold))
-                                        .foregroundStyle(.white)
-                                        .lineLimit(1)
-                                    Text(pkg.author)
-                                        .font(.caption2)
-                                        .foregroundStyle(.white.opacity(0.72))
-                                }
-                                .padding(10)
-                            }
-                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                    .stroke(Color.white.opacity(0.1), lineWidth: 1)
-                            )
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
             }
         }
     }
@@ -208,23 +161,5 @@ struct HomeView: View {
             }
         }
         .buttonStyle(.plain)
-    }
-
-    private var overviewNoticeCard: some View {
-        XynxGlassCard(strokeColor: Color.xynxAccent.opacity(0.28), padding: 14) {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "shield.lefthalf.filled")
-                    .font(.title3)
-                    .foregroundStyle(Color.xynxAccent)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Chế độ Workspace an toàn")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
-                    Text("Mọi thao tác sửa MobileGestalt, patch .3105 và hình nền .tendies đều đi qua SandboxAccessProvider và tự động tạo bản sao lưu trước khi ghi.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
     }
 }

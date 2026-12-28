@@ -36,8 +36,13 @@ struct ContentView: View {
                 .tag(AppState.Tab.files)
         }
         .onOpenURL { url in
-            if url.pathExtension.lowercased() == "tendies" {
+            let ext = url.pathExtension.lowercased()
+            if ext == "tendies" {
                 appState.importTendies(from: url)
+            } else if ext == "3105" {
+                appState.importPatchArchive(from: url)
+            } else if ext == "plist" {
+                appState.importMobileGestalt(from: url)
             }
         }
         .alert("Xynx", isPresented: Binding(

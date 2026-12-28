@@ -5,7 +5,9 @@ struct BackupSnapshot: Identifiable, Codable, Hashable {
     let label: String
     let createdAt: Date
     let relativePath: String
+    let originalRelativePath: String?
     let byteSize: Int64
+    let sha256: String?
 }
 
 struct WorkspaceFileItem: Identifiable, Hashable {
@@ -27,14 +29,16 @@ struct WorkspaceFileItem: Identifiable, Hashable {
     }
 }
 
+/// Manages real files inside `Documents/XynxWorkspace`.
+/// No demo/sample system files or fake containers are generated on launch.
 final class WorkspaceStore {
     let fileManager = FileManager.default
     let rootURL: URL
     let patchesURL: URL
     let backupsURL: URL
     let containersURL: URL
-    let iconsURL: URL
-    let gestaltSampleURL: URL
+    let tweaksURL: URL
+    let importsURL: URL
 
     init() {
         let documents = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first!
@@ -42,13 +46,10 @@ final class WorkspaceStore {
         self.patchesURL = rootURL.appendingPathComponent("Patches", isDirectory: true)
         self.backupsURL = rootURL.appendingPathComponent("Backups", isDirectory: true)
         self.containersURL = rootURL.appendingPathComponent("Containers", isDirectory: true)
-        self.iconsURL = rootURL.appendingPathComponent("Icons", isDirectory: true)
-        self.gestaltSampleURL = rootURL
-            .appendingPathComponent("Tweaks", isDirectory: true)
-            .appendingPathComponent("com.apple.MobileGestalt.plist")
+        self.tweaksURL = rootURL.appendingPathComponent("Tweaks", isDirectory: true)
+        self.importsURL = rootURL.appendingPathComponent("Imports", isDirectory: true)
 
         bootstrapDirectories()
-        seedSampleDataIfNeeded()
     }
 
     private func bootstrapDirectories() {
@@ -57,112 +58,38 @@ final class WorkspaceStore {
             backupsURL,
             containersURL.appendingPathComponent("Application", isDirectory: true),
             containersURL.appendingPathComponent("AppGroup", isDirectory: true),
-            iconsURL,
-            gestaltSampleURL.deletingLastPathComponent()
+            tweaksURL,
+            importsURL
         ]
         for dir in dirs {
             try? fileManager.createDirectory(at: dir, withIntermediateDirectories: true)
         }
     }
 
-    private func seedSampleDataIfNeeded() {
-        // Seed a sample MobileGestalt plist for safe local preview/editing.
-        if !fileManager.fileExists(atPath: gestaltSampleURL.path) {
-            let sampleDict: [String: Any] = [
-                "CacheExtra": [
-                    "oBbtJ8x+s1q0OkaiocPuog": "iPhone",
-                    "DynamicIslandEnabled": false,
-                    "AlwaysOnDisplayEnabled": false,
-                    "ProMotionUIPreferred": false,
-                    "CameraButtonEnabled": false,
-                    "StageManagerSupported": false
-                ],
-                "ArtworkDeviceSubType": 2556,
-                "ProductType": "iPhone15,2",
-                "BuildVersion": "22A3354"
-            ]
-            if let data = try? PropertyListSerialization.data(fromPropertyList: sampleDict, format: .xml, options: 0) {
-                try? data.write(to: gestaltSampleURL, options: .atomic)
-            }
+    /// Locates an imported MobileGestalt plist in `Tweaks/` if the user provided one.
+    func importedMobileGestaltURL() -> URL? {
+        let candidates = [
+            tweaksURL.appendingPathComponent("com.apple.MobileGestalt.plist"),
+            tweaksURL.appendingPathComponent("MobileGestalt.plist")
+        ]
+        return candidates.first(where: { fileManager.fileExists(atPath: $0.path) })
+    }
+
+    func importMobileGestalt(from sourceURL: URL) throws -> URL {
+        let needsStop = sourceURL.startAccessingSecurityScopedResource()
+        defer { if needsStop { sourceURL.stopAccessingSecurityScopedResource() } }
+
+        let destination = tweaksURL.appendingPathComponent("com.apple.MobileGestalt.plist")
+        let data = try Data(contentsOf: sourceURL)
+        // Validate it is actually a parseable Property List before storing
+        _ = try PropertyListSerialization.propertyList(from: data, options: [], format: nil)
+
+        if fileManager.fileExists(atPath: destination.path) {
+            _ = try createBackupSnapshot(for: destination, label: "Backup MobileGestalt trước khi thay thế")
+            try fileManager.removeItem(at: destination)
         }
-
-        // Seed a sample container structure so the Files browser is immediately useful.
-        let sampleAppPrefs = containersURL
-            .appendingPathComponent("Application/com.example.demoapp/Library/Preferences/com.example.demoapp.plist")
-        if !fileManager.fileExists(atPath: sampleAppPrefs.path) {
-            try? fileManager.createDirectory(at: sampleAppPrefs.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let prefs: [String: Any] = [
-                "themeMode": "obsidian",
-                "compactLayout": true,
-                "customBadgeText": "XYNX"
-            ]
-            if let data = try? PropertyListSerialization.data(fromPropertyList: prefs, format: .xml, options: 0) {
-                try? data.write(to: sampleAppPrefs, options: .atomic)
-            }
-        }
-
-        let sampleGroupConfig = containersURL
-            .appendingPathComponent("AppGroup/group.com.example.shared/Library/Preferences/shared_config.json")
-        if !fileManager.fileExists(atPath: sampleGroupConfig.path) {
-            try? fileManager.createDirectory(at: sampleGroupConfig.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let json = """
-            {
-              "enabled": true,
-              "displayName": "Xynx Shared Group",
-              "accentHex": "#22D3EE"
-            }
-            """
-            try? json.data(using: .utf8)?.write(to: sampleGroupConfig, options: .atomic)
-        }
-
-        // Seed a starter .3105-compatible patch workspace.
-        let starterPatchDir = patchesURL.appendingPathComponent("XynxStarterTheme", isDirectory: true)
-        if !fileManager.fileExists(atPath: starterPatchDir.path) {
-            let settingsURL = starterPatchDir.appendingPathComponent("settings.json")
-            let targetURL = starterPatchDir
-                .appendingPathComponent("Application/com.example.demoapp/Library/Preferences/com.example.demoapp.plist")
-            try? fileManager.createDirectory(at: targetURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-
-            let settingsJSON = """
-            {
-              "schemaVersion": 1,
-              "name": "Xynx Starter Theme",
-              "author": "Xynx Studio",
-              "description": "Gói mẫu tương thích cấu trúc workspace .3105 để thử nghiệm ánh xạ plist và biến tùy chỉnh.",
-              "fields": [
-                {
-                  "id": "custom_badge",
-                  "label": "Nhãn hiển thị",
-                  "type": "string",
-                  "default": "XYNX"
-                },
-                {
-                  "id": "compact_mode",
-                  "label": "Bố cục gọn",
-                  "type": "bool",
-                  "default": true
-                },
-                {
-                  "id": "theme_style",
-                  "label": "Phong cách màu",
-                  "type": "select",
-                  "default": "obsidian",
-                  "options": ["obsidian", "cyan_glass", "indigo_night"]
-                }
-              ]
-            }
-            """
-            try? settingsJSON.data(using: .utf8)?.write(to: settingsURL, options: .atomic)
-
-            let patchPlist: [String: Any] = [
-                "themeMode": "${theme_style}",
-                "compactLayout": true,
-                "customBadgeText": "${custom_badge}"
-            ]
-            if let data = try? PropertyListSerialization.data(fromPropertyList: patchPlist, format: .xml, options: 0) {
-                try? data.write(to: targetURL, options: .atomic)
-            }
-        }
+        try data.write(to: destination, options: .atomic)
+        return destination
     }
 
     func listItems(in directory: URL) -> [WorkspaceFileItem] {
@@ -178,7 +105,7 @@ final class WorkspaceStore {
             let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey])
             let isDir = values?.isDirectory ?? false
             let size = Int64(values?.fileSize ?? 0)
-            let relative = url.path.replacingOccurrences(of: rootURL.path + "/", with: "")
+            let relative = relativePath(for: url)
             return WorkspaceFileItem(
                 url: url,
                 name: url.lastPathComponent,
@@ -194,6 +121,45 @@ final class WorkspaceStore {
         }
     }
 
+    func relativePath(for url: URL) -> String {
+        url.path.replacingOccurrences(of: rootURL.path + "/", with: "")
+    }
+
+    func createDirectory(named name: String, in parentURL: URL) throws -> URL {
+        let cleaned = name.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "/", with: "-")
+        guard !cleaned.isEmpty else {
+            throw NSError(domain: "Xynx.FS", code: 1, userInfo: [NSLocalizedDescriptionKey: "Tên thư mục không được để trống."])
+        }
+        let target = parentURL.appendingPathComponent(cleaned, isDirectory: true)
+        try fileManager.createDirectory(at: target, withIntermediateDirectories: true)
+        return target
+    }
+
+    func createFile(named name: String, content: String, in parentURL: URL) throws -> URL {
+        let cleaned = name.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "/", with: "-")
+        guard !cleaned.isEmpty else {
+            throw NSError(domain: "Xynx.FS", code: 2, userInfo: [NSLocalizedDescriptionKey: "Tên tệp không được để trống."])
+        }
+        let target = parentURL.appendingPathComponent(cleaned)
+        let data = content.data(using: .utf8) ?? Data()
+        try data.write(to: target, options: .atomic)
+        return target
+    }
+
+    func renameItem(at url: URL, to newName: String) throws -> URL {
+        let cleaned = newName.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "/", with: "-")
+        guard !cleaned.isEmpty else {
+            throw NSError(domain: "Xynx.FS", code: 3, userInfo: [NSLocalizedDescriptionKey: "Tên mới không được để trống."])
+        }
+        let target = url.deletingLastPathComponent().appendingPathComponent(cleaned)
+        try fileManager.moveItem(at: url, to: target)
+        return target
+    }
+
+    func deleteItem(at url: URL) throws {
+        try fileManager.removeItem(at: url)
+    }
+
     func createBackupSnapshot(for fileURL: URL, label: String) throws -> BackupSnapshot {
         let data = try Data(contentsOf: fileURL)
         let id = UUID()
@@ -206,7 +172,9 @@ final class WorkspaceStore {
             label: label,
             createdAt: Date(),
             relativePath: filename,
-            byteSize: Int64(data.count)
+            originalRelativePath: relativePath(for: fileURL),
+            byteSize: Int64(data.count),
+            sha256: PlistJSONTools.sha256Hex(of: data)
         )
         var history = loadBackups()
         history.insert(snapshot, at: 0)
@@ -214,11 +182,22 @@ final class WorkspaceStore {
         return snapshot
     }
 
-    func restoreBackup(_ snapshot: BackupSnapshot, to destinationURL: URL) throws {
+    func restoreBackup(_ snapshot: BackupSnapshot, to destinationURL: URL? = nil) throws -> URL {
         let backupURL = backupsURL.appendingPathComponent(snapshot.relativePath)
         let data = try Data(contentsOf: backupURL)
-        try fileManager.createDirectory(at: destinationURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try data.write(to: destinationURL, options: .atomic)
+
+        let target: URL
+        if let destinationURL {
+            target = destinationURL
+        } else if let rel = snapshot.originalRelativePath, !rel.isEmpty {
+            target = rootURL.appendingPathComponent(rel)
+        } else {
+            throw NSError(domain: "Xynx.Backup", code: 1, userInfo: [NSLocalizedDescriptionKey: "Không xác định được đường dẫn khôi phục gốc."])
+        }
+
+        try fileManager.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: target, options: .atomic)
+        return target
     }
 
     func loadBackups() -> [BackupSnapshot] {
@@ -245,9 +224,27 @@ final class WorkspaceStore {
     }
 
     func calculateTemporaryCacheSize() -> Int64 {
+        directorySize(at: fileManager.temporaryDirectory)
+    }
+
+    func calculateWorkspaceSize() -> Int64 {
+        directorySize(at: rootURL)
+    }
+
+    func clearTemporaryCache() -> Int64 {
+        let removedBytes = calculateTemporaryCacheSize()
         let tempURL = fileManager.temporaryDirectory
+        if let items = try? fileManager.contentsOfDirectory(at: tempURL, includingPropertiesForKeys: nil) {
+            for item in items {
+                try? fileManager.removeItem(at: item)
+            }
+        }
+        return removedBytes
+    }
+
+    private func directorySize(at url: URL) -> Int64 {
         guard let enumerator = fileManager.enumerator(
-            at: tempURL,
+            at: url,
             includingPropertiesForKeys: [.fileSizeKey],
             options: [.skipsHiddenFiles]
         ) else {
@@ -260,16 +257,5 @@ final class WorkspaceStore {
             }
         }
         return total
-    }
-
-    func clearTemporaryCache() -> Int64 {
-        let removedBytes = calculateTemporaryCacheSize()
-        let tempURL = fileManager.temporaryDirectory
-        if let items = try? fileManager.contentsOfDirectory(at: tempURL, includingPropertiesForKeys: nil) {
-            for item in items {
-                try? fileManager.removeItem(at: item)
-            }
-        }
-        return removedBytes
     }
 }

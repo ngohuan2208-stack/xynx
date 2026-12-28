@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 struct WallpapersView: View {
@@ -11,6 +12,7 @@ struct WallpapersView: View {
         if let custom = UTType(filenameExtension: "tendies") {
             list.append(custom)
         }
+        list.append(.zip)
         list.append(.archive)
         list.append(.data)
         return list
@@ -24,25 +26,51 @@ struct WallpapersView: View {
                         imageName: "TendiesBanner",
                         badge: ".TENDIES LAB",
                         badgeColor: .xynxAccent,
-                        secondaryBadge: "\(appState.wallpapers.count) gói",
-                        title: "Kho hình nền .tendies",
-                        subtitle: "Nhập tệp .tendies, xem trước giao diện màn hình khóa và áp dụng kèm sao lưu tự động."
+                        secondaryBadge: "\(appState.wallpapers.count) gói thật",
+                        title: "Trình quản lý .tendies",
+                        subtitle: "Giải nén ZIP thật, xem trước ảnh bên trong gói, kiểm tra descriptor & mã băm SHA-256."
                     )
 
-                    if let activeID = appState.activeWallpaperID,
-                       let active = appState.wallpapers.first(where: { $0.id == activeID }) {
-                        activeWallpaperCard(active)
+                    if let stagedID = appState.stagedWallpaperID,
+                       let staged = appState.wallpapers.first(where: { $0.id == stagedID }) {
+                        stagedCard(staged)
                     }
 
                     importButton
 
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 14) {
-                        ForEach(appState.wallpapers) { pkg in
-                            wallpaperCard(pkg)
+                    if appState.wallpapers.isEmpty {
+                        XynxGlassCard(padding: 24) {
+                            VStack(spacing: 10) {
+                                Image(systemName: "photo.stack")
+                                    .font(.largeTitle)
+                                    .foregroundStyle(.secondary)
+                                Text("Chưa có tệp .tendies nào")
+                                    .font(.headline)
+                                    .foregroundStyle(.white)
+                                Text("Nhập một tệp .tendies thật từ ứng dụng Tệp hoặc chia sẻ trực tiếp sang Xynx để giải nén và kiểm tra nội dung.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.center)
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                    } else {
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 14) {
+                            ForEach(appState.wallpapers) { pkg in
+                                wallpaperCard(pkg)
+                            }
                         }
                     }
 
-                    infoNoticeCard
+                    XynxGlassCard(strokeColor: Color.orange.opacity(0.28), padding: 14) {
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.orange)
+                            Text("Giới hạn thực tế của iOS App Sandbox: Xynx giải nén, xác minh và quản lý thật tệp .tendies trong Documents/XynxWorkspace/Wallpapers, nhưng không thể tự ghi trực tiếp vào PosterBoard hệ thống khi chưa có quyền hệ thống.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 }
                 .padding()
             }
@@ -84,7 +112,7 @@ struct WallpapersView: View {
             HStack(spacing: 10) {
                 Image(systemName: "square.and.arrow.down.fill")
                     .font(.subheadline.weight(.semibold))
-                Text("Nhập tệp hình nền .tendies")
+                Text("Nhập & giải nén tệp .tendies")
                     .font(.subheadline.weight(.semibold))
                 Spacer()
                 Image(systemName: "chevron.right")
@@ -110,17 +138,17 @@ struct WallpapersView: View {
         .buttonStyle(.plain)
     }
 
-    private func activeWallpaperCard(_ pkg: TendiesWallpaperPackage) -> some View {
+    private func stagedCard(_ pkg: TendiesWallpaperPackage) -> some View {
         XynxGlassCard(strokeColor: Color.xynxEmerald.opacity(0.35), padding: 14) {
             HStack(spacing: 12) {
-                wallpaperThumbnail(pkg, width: 48, height: 84, cornerRadius: 12)
+                thumbnail(pkg, width: 46, height: 76, cornerRadius: 10)
 
                 VStack(alignment: .leading, spacing: 4) {
-                    XynxBadgePill(text: "ĐANG ÁP DỤNG", color: .xynxEmerald)
+                    XynxBadgePill(text: "ĐÃ CHỌN TRONG WORKSPACE", color: .xynxEmerald)
                     Text(pkg.displayName)
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(.white)
-                    Text(pkg.fileName)
+                    Text("\(pkg.entryCount) tệp • SHA-256: \(pkg.shortHash)")
                         .font(.caption2.monospaced())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -128,8 +156,8 @@ struct WallpapersView: View {
 
                 Spacer()
 
-                Button("Gỡ") {
-                    appState.removeActiveWallpaper()
+                Button("Bỏ") {
+                    appState.clearStagedWallpaper()
                 }
                 .font(.caption.weight(.semibold))
                 .padding(.horizontal, 12)
@@ -142,92 +170,72 @@ struct WallpapersView: View {
     }
 
     private func wallpaperCard(_ pkg: TendiesWallpaperPackage) -> some View {
-        let isActive = appState.activeWallpaperID == pkg.id
+        let isStaged = appState.stagedWallpaperID == pkg.id
 
         return VStack(alignment: .leading, spacing: 10) {
-            ZStack(alignment: .top) {
-                wallpaperThumbnail(pkg, width: nil, height: 220, cornerRadius: 18)
+            ZStack(alignment: .topTrailing) {
+                thumbnail(pkg, width: nil, height: 200, cornerRadius: 16)
 
-                // Minimalist iOS Lock Screen clock preview overlay
-                VStack(spacing: 2) {
-                    Text("Thứ Hai, 28 thg 12")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.85))
-                    Text("09:41")
-                        .font(.system(size: 28, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
-                        .shadow(color: .black.opacity(0.45), radius: 6, y: 2)
-                }
-                .padding(.top, 22)
-
-                if isActive {
-                    HStack {
-                        Spacer()
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.subheadline)
-                            .foregroundStyle(Color.xynxEmerald)
-                            .background(Circle().fill(.black.opacity(0.55)))
-                    }
-                    .padding(10)
+                if isStaged {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.subheadline)
+                        .foregroundStyle(Color.xynxEmerald)
+                        .background(Circle().fill(.black.opacity(0.6)))
+                        .padding(10)
                 }
             }
             .contentShape(Rectangle())
-            .onTapGesture {
-                selectedPackage = pkg
-            }
+            .onTapGesture { selectedPackage = pkg }
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(pkg.displayName)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
-                HStack(spacing: 4) {
-                    Text(pkg.formattedSize)
-                    Text("•")
-                    Text(pkg.isBuiltInSample ? "Mẫu Xynx" : "Đã nhập")
-                }
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                Text("\(pkg.formattedSize) • \(pkg.entryCount) tệp")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
 
             Button {
-                appState.applyWallpaper(pkg)
+                appState.stageWallpaper(pkg)
             } label: {
-                Text(isActive ? "Đã kích hoạt" : "Áp dụng")
+                Text(isStaged ? "Đã chọn" : "Chọn gói")
                     .font(.caption.weight(.bold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
-                    .background(isActive ? Color.xynxEmerald.opacity(0.18) : Color.xynxAccent)
-                    .foregroundStyle(isActive ? Color.xynxEmerald : Color.black)
+                    .background(isStaged ? Color.xynxEmerald.opacity(0.18) : Color.xynxAccent)
+                    .foregroundStyle(isStaged ? Color.xynxEmerald : Color.black)
                     .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
             }
             .buttonStyle(.plain)
         }
         .padding(10)
         .background(Color.xynxCard)
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(isActive ? Color.xynxEmerald.opacity(0.45) : Color.white.opacity(0.07), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(isStaged ? Color.xynxEmerald.opacity(0.45) : Color.white.opacity(0.07), lineWidth: 1)
         )
     }
 
     @ViewBuilder
-    private func wallpaperThumbnail(_ pkg: TendiesWallpaperPackage, width: CGFloat?, height: CGFloat, cornerRadius: CGFloat) -> some View {
+    private func thumbnail(_ pkg: TendiesWallpaperPackage, width: CGFloat?, height: CGFloat, cornerRadius: CGFloat) -> some View {
         Group {
-            if let assetName = pkg.previewAssetName {
-                Image(assetName)
+            if let url = appState.wallpaperManager.previewImageURL(for: pkg),
+               let uiImage = UIImage(contentsOfFile: url.path) {
+                Image(uiImage: uiImage)
                     .resizable()
                     .scaledToFill()
             } else {
                 LinearGradient(
-                    colors: [Color(hex: "#1E293B"), Color.xynxSecondary.opacity(0.6), Color.xynxAccent.opacity(0.4)],
+                    colors: [Color(hex: "#1E293B"), Color.xynxSecondary.opacity(0.5), Color.xynxAccent.opacity(0.35)],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
                 .overlay(
                     VStack(spacing: 6) {
-                        Image(systemName: "photo.badge.plus")
+                        Image(systemName: "archivebox.fill")
                             .font(.title2)
                             .foregroundStyle(.white.opacity(0.85))
                         Text(".tendies")
@@ -241,18 +249,6 @@ struct WallpapersView: View {
         .clipped()
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
     }
-
-    private var infoNoticeCard: some View {
-        XynxGlassCard(strokeColor: Color.white.opacity(0.07), padding: 14) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "info.circle.fill")
-                    .foregroundStyle(Color.xynxAccent)
-                Text("Mọi tệp .tendies nhập vào được lưu tại XynxWorkspace/Wallpapers/ và quản lý trạng thái qua SandboxAccessProvider. Bản mã nguồn này tự động sao lưu cấu hình đang hoạt động trước mỗi lần chuyển hình nền.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
 }
 
 struct TendiesDetailSheet: View {
@@ -264,89 +260,61 @@ struct TendiesDetailSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    ZStack(alignment: .top) {
-                        Group {
-                            if let asset = package.previewAssetName {
-                                Image(asset)
-                                    .resizable()
-                                    .scaledToFill()
-                            } else {
-                                LinearGradient(
-                                    colors: [Color(hex: "#0F172A"), Color.xynxSecondary, Color.xynxAccent],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            }
-                        }
-                        .frame(width: 210, height: 400)
-                        .clipped()
-                        .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 34, style: .continuous)
-                                .stroke(Color.white.opacity(0.2), lineWidth: 2)
-                        )
-
-                        VStack(spacing: 4) {
-                            Capsule()
-                                .fill(.black)
-                                .frame(width: 68, height: 20)
-                                .padding(.top, 10)
-                            Text("Thứ Hai, 28 tháng 12")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.white.opacity(0.9))
-                                .padding(.top, 18)
-                            Text("09:41")
-                                .font(.system(size: 46, weight: .bold, design: .rounded))
-                                .foregroundStyle(.white)
-                                .shadow(color: .black.opacity(0.45), radius: 8, y: 2)
-                        }
+                    if let url = appState.wallpaperManager.previewImageURL(for: package),
+                       let image = UIImage(contentsOfFile: url.path) {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxHeight: 340)
+                            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                     }
-                    .padding(.top, 8)
 
                     XynxGlassCard(padding: 16) {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(package.displayName)
                                 .font(.title3.weight(.bold))
-                            Text(package.description)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                            Divider().opacity(0.25)
-                            LabeledContent("Tệp gói", value: package.fileName)
-                                .font(.caption)
-                            LabeledContent("Tác giả", value: package.author)
-                                .font(.caption)
-                            LabeledContent("Kích thước", value: package.formattedSize)
-                                .font(.caption)
-                            LabeledContent("Descriptor", value: "\(package.descriptorCount) lớp")
-                                .font(.caption)
+                            LabeledContent("Tên tệp", value: package.fileName).font(.caption)
+                            LabeledContent("Kích thước", value: package.formattedSize).font(.caption)
+                            LabeledContent("Số tệp bên trong", value: "\(package.entryCount)").font(.caption)
+                            LabeledContent("Descriptor", value: "\(package.descriptorCount)").font(.caption)
+                            LabeledContent("SHA-256", value: package.shortHash + "…").font(.caption.monospaced())
+                        }
+                    }
+
+                    if !package.entriesPreview.isEmpty {
+                        XynxGlassCard(padding: 14) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("Nội dung tệp nén (\(package.entriesPreview.count) mục đầu)")
+                                    .font(.subheadline.weight(.semibold))
+                                ForEach(package.entriesPreview, id: \.self) { entry in
+                                    Text(entry)
+                                        .font(.system(.caption2, design: .monospaced))
+                                        .foregroundStyle(.secondary)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                            }
                         }
                     }
 
                     HStack(spacing: 12) {
-                        if !package.isBuiltInSample {
-                            Button(role: .destructive) {
-                                appState.deleteWallpaper(package)
-                                dismiss()
-                            } label: {
-                                Label("Xóa gói", systemImage: "trash")
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 12)
-                                    .background(Color.red.opacity(0.16))
-                                    .foregroundStyle(.red)
-                                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            }
-                        }
-
-                        Button {
-                            appState.applyWallpaper(package)
-                            dismiss()
-                        } label: {
-                            Label("Áp dụng hình nền", systemImage: "checkmark.circle.fill")
-                                .font(.subheadline.weight(.bold))
+                        ShareLink(item: appState.wallpaperManager.archiveFileURL(for: package)) {
+                            Label("Chia sẻ", systemImage: "square.and.arrow.up")
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 12)
-                                .background(Color.xynxAccent)
-                                .foregroundStyle(.black)
+                                .background(Color.white.opacity(0.08))
+                                .foregroundStyle(.white)
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+
+                        Button(role: .destructive) {
+                            appState.deleteWallpaper(package)
+                            dismiss()
+                        } label: {
+                            Label("Xóa", systemImage: "trash")
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .background(Color.red.opacity(0.16))
+                                .foregroundStyle(.red)
                                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         }
                     }
@@ -354,7 +322,7 @@ struct TendiesDetailSheet: View {
                 .padding()
             }
             .background(Color.xynxBackground.ignoresSafeArea())
-            .navigationTitle("Xem trước")
+            .navigationTitle("Chi tiết .tendies")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {

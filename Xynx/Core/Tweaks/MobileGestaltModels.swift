@@ -1,61 +1,13 @@
 import Foundation
 
-struct GestaltTweakOption: Identifiable, Hashable {
-    let id: String
-    let title: String
-    let subtitle: String
-    let iconName: String
-    let plistKey: String
-    let category: String
-    let riskNote: String
-
-    static let presets: [GestaltTweakOption] = [
-        GestaltTweakOption(
-            id: "dynamic_island",
-            title: "Dynamic Island",
-            subtitle: "Bật cờ giao diện Dynamic Island trong bản sao MobileGestalt",
-            iconName: "capsule.fill",
-            plistKey: "DynamicIslandEnabled",
-            category: "Giao diện",
-            riskNote: "Có thể ảnh hưởng căn lề thanh trạng thái trên màn hình không tương thích."
-        ),
-        GestaltTweakOption(
-            id: "aod",
-            title: "Always-On Display",
-            subtitle: "Bật tùy chọn màn hình luôn bật (Always-On)",
-            iconName: "moon.stars.fill",
-            plistKey: "AlwaysOnDisplayEnabled",
-            category: "Hiển thị",
-            riskNote: "Phụ thuộc vào phần cứng OLED / hỗ trợ hệ thống."
-        ),
-        GestaltTweakOption(
-            id: "promotion",
-            title: "ProMotion UI Flag",
-            subtitle: "Cờ ưu tiên giao diện tần số quét cao",
-            iconName: "gauge.with.needle.fill",
-            plistKey: "ProMotionUIPreferred",
-            category: "Hiển thị",
-            riskNote: "Chỉ có tác dụng hiển thị metadata nếu màn hình không hỗ trợ 120Hz."
-        ),
-        GestaltTweakOption(
-            id: "camera_button",
-            title: "Camera Control UI",
-            subtitle: "Hiển thị tùy chọn điều khiển Camera mới",
-            iconName: "camera.aperture",
-            plistKey: "CameraButtonEnabled",
-            category: "Hệ thống",
-            riskNote: "Cần iOS hỗ trợ giao diện Camera Control."
-        ),
-        GestaltTweakOption(
-            id: "stage_manager",
-            title: "Stage Manager Flag",
-            subtitle: "Bật cờ hỗ trợ đa nhiệm cửa sổ",
-            iconName: "rectangle.3.group.fill",
-            plistKey: "StageManagerSupported",
-            category: "Đa nhiệm",
-            riskNote: "Khuyến nghị kiểm tra trên iPad hoặc máy màn hình lớn."
-        )
-    ]
+struct GestaltKeyEntry: Identifiable, Hashable {
+    var id: String { "\(scope):\(key)" }
+    let scope: String
+    let key: String
+    let valueType: String
+    let valueDescription: String
+    let isBool: Bool
+    let boolValue: Bool?
 }
 
 struct GestaltDiffEntry: Identifiable, Hashable {
@@ -65,6 +17,8 @@ struct GestaltDiffEntry: Identifiable, Hashable {
     let newValue: String
 }
 
+/// Reads and edits a real user-imported `com.apple.MobileGestalt.plist` inside `XynxWorkspace/Tweaks/`.
+/// Supports both XML and binary plists, dynamic key discovery, SHA-256 backup-before-write, and XML export.
 final class MobileGestaltEditor {
     private let store: WorkspaceStore
 
@@ -72,45 +26,76 @@ final class MobileGestaltEditor {
         self.store = store
     }
 
-    func loadExtraFlags() -> [String: Bool] {
-        guard let data = try? Data(contentsOf: store.gestaltSampleURL),
-              let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
-              let extra = plist["CacheExtra"] as? [String: Any] else {
-            return [:]
-        }
-
-        var result: [String: Bool] = [:]
-        for option in GestaltTweakOption.presets {
-            result[option.plistKey] = (extra[option.plistKey] as? Bool) ?? false
-        }
-        return result
+    var currentFileURL: URL? {
+        store.importedMobileGestaltURL()
     }
 
-    func computeDiff(newFlags: [String: Bool]) -> [GestaltDiffEntry] {
-        let current = loadExtraFlags()
-        var entries: [GestaltDiffEntry] = []
-        for option in GestaltTweakOption.presets {
-            let oldVal = current[option.plistKey] ?? false
-            let newVal = newFlags[option.plistKey] ?? false
+    var hasImportedFile: Bool {
+        currentFileURL != nil
+    }
+
+    func loadAllEntries() -> [GestaltKeyEntry] {
+        guard let url = currentFileURL,
+              let data = try? Data(contentsOf: url),
+              let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] else {
+            return []
+        }
+
+        var entries: [GestaltKeyEntry] = []
+
+        if let extra = plist["CacheExtra"] as? [String: Any] {
+            for (key, value) in extra {
+                entries.append(makeEntry(scope: "CacheExtra", key: key, value: value))
+            }
+        }
+
+        for (key, value) in plist where key != "CacheExtra" {
+            if value is [String: Any] { continue }
+            entries.append(makeEntry(scope: "Root", key: key, value: value))
+        }
+
+        return entries.sorted { lhs, rhs in
+            if lhs.scope != rhs.scope { return lhs.scope == "CacheExtra" }
+            return lhs.key.localizedCaseInsensitiveCompare(rhs.key) == .orderedAscending
+        }
+    }
+
+    func loadBoolFlags() -> [String: Bool] {
+        Dictionary(uniqueKeysWithValues: loadAllEntries().compactMap { entry in
+            guard entry.scope == "CacheExtra", entry.isBool, let val = entry.boolValue else { return nil }
+            return (entry.key, val)
+        })
+    }
+
+    func computeBoolDiff(newFlags: [String: Bool]) -> [GestaltDiffEntry] {
+        let current = loadBoolFlags()
+        var diff: [GestaltDiffEntry] = []
+        for (key, newVal) in newFlags.sorted(by: { $0.key < $1.key }) {
+            let oldVal = current[key]
             if oldVal != newVal {
-                entries.append(GestaltDiffEntry(
-                    key: option.plistKey,
-                    oldValue: oldVal ? "true" : "false",
+                diff.append(GestaltDiffEntry(
+                    key: key,
+                    oldValue: oldVal.map { $0 ? "true" : "false" } ?? "(chưa có)",
                     newValue: newVal ? "true" : "false"
                 ))
             }
         }
-        return entries
+        return diff
     }
 
-    func applyFlags(_ newFlags: [String: Bool]) throws -> BackupSnapshot {
+    func applyBoolFlags(_ newFlags: [String: Bool], saveAsBinary: Bool = false) throws -> BackupSnapshot {
+        guard let url = currentFileURL else {
+            throw NSError(domain: "Xynx.Gestalt", code: 1, userInfo: [NSLocalizedDescriptionKey: "Chưa nhập tệp com.apple.MobileGestalt.plist nào."])
+        }
+
         let snapshot = try store.createBackupSnapshot(
-            for: store.gestaltSampleURL,
-            label: "MobileGestalt backup trước khi lưu thay đổi"
+            for: url,
+            label: "Backup MobileGestalt trước khi lưu chỉnh sửa"
         )
 
-        let data = try Data(contentsOf: store.gestaltSampleURL)
-        var plist = (try PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any]) ?? [:]
+        let data = try Data(contentsOf: url)
+        var detectedFormat: PropertyListSerialization.PropertyListFormat = .xml
+        var plist = (try PropertyListSerialization.propertyList(from: data, options: [], format: &detectedFormat) as? [String: Any]) ?? [:]
         var extra = (plist["CacheExtra"] as? [String: Any]) ?? [:]
 
         for (key, value) in newFlags {
@@ -118,16 +103,70 @@ final class MobileGestaltEditor {
         }
         plist["CacheExtra"] = extra
 
-        let encoded = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
-        try encoded.write(to: store.gestaltSampleURL, options: .atomic)
+        let outputFormat: PropertyListSerialization.PropertyListFormat = saveAsBinary ? .binary : .xml
+        let encoded = try PropertyListSerialization.data(fromPropertyList: plist, format: outputFormat, options: 0)
+        try encoded.write(to: url, options: .atomic)
         return snapshot
     }
 
     func readRawXML() -> String {
-        guard let data = try? Data(contentsOf: store.gestaltSampleURL),
-              let text = String(data: data, encoding: .utf8) else {
-            return "<!-- Không đọc được file MobileGestalt -->"
+        guard let url = currentFileURL,
+              let data = try? Data(contentsOf: url) else {
+            return "Chưa nhập tệp MobileGestalt nào."
         }
-        return text
+        if let xml = try? PlistJSONTools.convertPlistToXMLString(data) {
+            return xml
+        }
+        return String(data: data, encoding: .utf8) ?? "Không thể chuyển đổi tệp nhị phân."
+    }
+
+    func currentFileFormatLabel() -> String {
+        guard let url = currentFileURL,
+              let data = try? Data(contentsOf: url) else {
+            return "Chưa có"
+        }
+        return PlistJSONTools.detectFormat(of: data, fileExtension: url.pathExtension.lowercased()).rawValue
+    }
+
+    func currentSHA256Short() -> String {
+        guard let url = currentFileURL,
+              let hash = PlistJSONTools.sha256Hex(of: url) else {
+            return "—"
+        }
+        return String(hash.prefix(12))
+    }
+
+    private func makeEntry(scope: String, key: String, value: Any) -> GestaltKeyEntry {
+        if let num = value as? NSNumber {
+            if CFGetTypeID(num) == CFBooleanGetTypeID() {
+                let b = num.boolValue
+                return GestaltKeyEntry(
+                    scope: scope,
+                    key: key,
+                    valueType: "Bool",
+                    valueDescription: b ? "true" : "false",
+                    isBool: true,
+                    boolValue: b
+                )
+            }
+            return GestaltKeyEntry(
+                scope: scope,
+                key: key,
+                valueType: "Number",
+                valueDescription: num.stringValue,
+                isBool: false,
+                boolValue: nil
+            )
+        }
+        if let str = value as? String {
+            return GestaltKeyEntry(scope: scope, key: key, valueType: "String", valueDescription: str, isBool: false, boolValue: nil)
+        }
+        if let arr = value as? [Any] {
+            return GestaltKeyEntry(scope: scope, key: key, valueType: "Array", valueDescription: "\(arr.count) phần tử", isBool: false, boolValue: nil)
+        }
+        if let data = value as? Data {
+            return GestaltKeyEntry(scope: scope, key: key, valueType: "Data", valueDescription: "\(data.count) bytes", isBool: false, boolValue: nil)
+        }
+        return GestaltKeyEntry(scope: scope, key: key, valueType: String(describing: type(of: value)), valueDescription: String(describing: value), isBool: false, boolValue: nil)
     }
 }

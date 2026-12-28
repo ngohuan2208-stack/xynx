@@ -7,10 +7,12 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("Khả năng tương thích") {
+                Section("Thông số thiết bị") {
                     LabeledContent("Hệ điều hành", value: "\(appState.compatibility.osName) \(appState.compatibility.osVersion)")
                     LabeledContent("Build", value: appState.compatibility.buildNumber)
                     LabeledContent("Thiết bị", value: appState.compatibility.deviceModel)
+                    LabeledContent("RAM", value: appState.compatibility.formattedMemory)
+                    LabeledContent("Dung lượng trống", value: "\(appState.compatibility.formattedFreeDisk) / \(appState.compatibility.formattedTotalDisk)")
                     LabeledContent("Môi trường", value: appState.compatibility.isSimulator ? "Simulator" : "Thiết bị thật")
                 }
 
@@ -31,21 +33,30 @@ struct SettingsView: View {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(snapshot.label)
                                     .font(.subheadline.weight(.medium))
-                                HStack {
+                                HStack(spacing: 6) {
                                     Text(snapshot.createdAt, style: .relative)
                                     Text("•")
                                     Text(ByteCountFormatter.string(fromByteCount: snapshot.byteSize, countStyle: .file))
+                                    if let hash = snapshot.sha256 {
+                                        Text("•")
+                                        Text(hash.prefix(8))
+                                            .font(.caption2.monospaced())
+                                    }
                                 }
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
 
-                                if snapshot.label.contains("MobileGestalt") {
-                                    Button("Khôi phục MobileGestalt") {
-                                        appState.restoreGestaltBackup(snapshot)
-                                    }
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(Color.xynxAccent)
+                                if let orig = snapshot.originalRelativePath {
+                                    Text("Đích: \(orig)")
+                                        .font(.caption2.monospaced())
+                                        .foregroundStyle(.secondary)
                                 }
+
+                                Button("Khôi phục tệp gốc") {
+                                    appState.restoreBackup(snapshot)
+                                }
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color.xynxAccent)
                             }
                             .padding(.vertical, 2)
                             .swipeActions {
@@ -60,9 +71,9 @@ struct SettingsView: View {
                 }
 
                 Section("Thông tin dự án") {
-                    LabeledContent("Phiên bản", value: "0.2.0 (Unsigned CI Build)")
+                    LabeledContent("Phiên bản", value: "0.3.0 (Unsigned CI Build)")
                     LabeledContent("Bundle ID", value: "com.xynx.app")
-                    LabeledContent("Định dạng hỗ trợ", value: ".3105, .tendies")
+                    LabeledContent("Định dạng hỗ trợ", value: ".3105, .tendies, .plist, .json")
                 }
             }
             .scrollContentBackground(.hidden)

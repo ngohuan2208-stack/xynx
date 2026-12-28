@@ -1,11 +1,24 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct PatchesView: View {
     @EnvironmentObject private var appState: AppState
     @State private var showCreateSheet = false
+    @State private var showImporter = false
     @State private var newName = ""
     @State private var newAuthor = ""
     @State private var newDescription = ""
+
+    private let patchTypes: [UTType] = {
+        var list: [UTType] = []
+        if let custom = UTType(filenameExtension: "3105") {
+            list.append(custom)
+        }
+        list.append(.zip)
+        list.append(.archive)
+        list.append(.data)
+        return list
+    }()
 
     var body: some View {
         NavigationStack {
@@ -15,62 +28,110 @@ struct PatchesView: View {
                         imageName: "PatchBanner",
                         badge: ".3105 ENGINE",
                         badgeColor: .xynxSecondary,
-                        secondaryBadge: "\(appState.patches.count) gói",
-                        title: "Kho Patch di động",
-                        subtitle: "Tạo workspace .3105, cấu hình biến động qua settings.json và sao lưu tự động.",
+                        secondaryBadge: "\(appState.patches.count) gói thật",
+                        title: "Kho Patch .3105",
+                        subtitle: "Giải nén gói .3105 thật, trộn (merge) plist/JSON sâu và tự backup trước khi ghi.",
                         height: 158
                     )
 
-                    ForEach(appState.patches) { patch in
-                        NavigationLink {
-                            PatchDetailView(patch: patch)
+                    HStack(spacing: 10) {
+                        Button {
+                            showImporter = true
                         } label: {
-                            XynxGlassCard(cornerRadius: 18, padding: 14) {
-                                HStack(spacing: 12) {
-                                    Image(systemName: "shippingbox.fill")
-                                        .font(.title3)
-                                        .foregroundStyle(Color.xynxSecondary)
-                                        .frame(width: 44, height: 44)
-                                        .background(Color.xynxSecondary.opacity(0.16))
-                                        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                            Label("Nhập .3105", systemImage: "square.and.arrow.down.fill")
+                                .font(.subheadline.weight(.semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .background(Color.xynxSecondary.opacity(0.24))
+                                .foregroundStyle(.white)
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .stroke(Color.xynxSecondary.opacity(0.45), lineWidth: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
 
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(patch.name)
-                                            .font(.headline)
-                                            .foregroundStyle(.white)
-                                        Text("\(patch.mappings.count) tệp ánh xạ • \(patch.settings.fields.count) tùy chỉnh")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-
-                                    Spacer()
-
-                                    Image(systemName: "chevron.right")
-                                        .font(.caption.weight(.bold))
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
+                        Button {
+                            showCreateSheet = true
+                        } label: {
+                            Label("Tạo mới", systemImage: "plus")
+                                .font(.subheadline.weight(.semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .background(Color.white.opacity(0.08))
+                                .foregroundStyle(.white)
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         }
                         .buttonStyle(.plain)
                     }
 
-                    Text("Mỗi patch lưu tại XynxWorkspace/Patches/<tên>/ gồm settings.json cùng hai thư mục Application/ và AppGroup/.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 4)
+                    if appState.patches.isEmpty {
+                        XynxGlassCard(padding: 24) {
+                            VStack(spacing: 8) {
+                                Image(systemName: "shippingbox")
+                                    .font(.largeTitle)
+                                    .foregroundStyle(.secondary)
+                                Text("Chưa có gói patch nào")
+                                    .font(.headline)
+                                Text("Bấm \"Nhập .3105\" để giải nén tệp patch thật hoặc \"Tạo mới\" để lập workspace tại XynxWorkspace/Patches/.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.center)
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                    } else {
+                        ForEach(appState.patches) { patch in
+                            NavigationLink {
+                                PatchDetailView(patch: patch)
+                            } label: {
+                                XynxGlassCard(cornerRadius: 18, padding: 14) {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: "shippingbox.fill")
+                                            .font(.title3)
+                                            .foregroundStyle(Color.xynxSecondary)
+                                            .frame(width: 44, height: 44)
+                                            .background(Color.xynxSecondary.opacity(0.16))
+                                            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(patch.name)
+                                                .font(.headline)
+                                                .foregroundStyle(.white)
+                                            Text("\(patch.mappings.count) tệp ánh xạ • \(patch.settings.fields.count) tùy chỉnh")
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
+
+                                        Spacer()
+
+                                        Image(systemName: "chevron.right")
+                                            .font(.caption.weight(.bold))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
                 }
                 .padding()
             }
             .background(Color.xynxBackground.ignoresSafeArea())
             .navigationTitle("Patch .3105")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showCreateSheet = true
-                    } label: {
-                        Image(systemName: "plus.circle.fill")
+            .fileImporter(
+                isPresented: $showImporter,
+                allowedContentTypes: patchTypes,
+                allowsMultipleSelection: false
+            ) { result in
+                switch result {
+                case .success(let urls):
+                    if let first = urls.first {
+                        appState.importPatchArchive(from: first)
                     }
+                case .failure(let error):
+                    appState.showBanner("Lỗi chọn tệp .3105: \(error.localizedDescription)")
                 }
             }
             .sheet(isPresented: $showCreateSheet) {
@@ -106,6 +167,7 @@ struct PatchesView: View {
 
 struct PatchDetailView: View {
     @EnvironmentObject private var appState: AppState
+    @Environment(\.dismiss) private var dismiss
     let patch: PatchPackage
 
     @State private var fieldValues: [String: String] = [:]
@@ -157,11 +219,19 @@ struct PatchDetailView: View {
                 Button {
                     appState.applyPatch(patch, values: fieldValues)
                 } label: {
-                    Label("Áp dụng & Backup tự động", systemImage: "play.fill")
+                    Label("Áp dụng vào Workspace & Backup", systemImage: "play.fill")
                         .frame(maxWidth: .infinity, alignment: .center)
                         .font(.headline)
                 }
                 .disabled(patch.mappings.isEmpty)
+
+                Button(role: .destructive) {
+                    appState.deletePatch(patch)
+                    dismiss()
+                } label: {
+                    Label("Xóa gói patch", systemImage: "trash")
+                        .frame(maxWidth: .infinity, alignment: .center)
+                }
             }
         }
         .scrollContentBackground(.hidden)
