@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject private var appState: AppState
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
@@ -59,14 +60,19 @@ struct SettingsView: View {
                 }
 
                 Section("Thông tin dự án") {
-                    LabeledContent("Phiên bản", value: "0.1.0 (Unsigned CI Build)")
+                    LabeledContent("Phiên bản", value: "0.2.0 (Unsigned CI Build)")
                     LabeledContent("Bundle ID", value: "com.xynx.app")
-                    LabeledContent("Định dạng patch", value: ".3105 workspace")
+                    LabeledContent("Định dạng hỗ trợ", value: ".3105, .tendies")
                 }
             }
             .scrollContentBackground(.hidden)
             .background(Color.xynxBackground.ignoresSafeArea())
             .navigationTitle("Cài đặt")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Đóng") { dismiss() }
+                }
+            }
         }
     }
 }

@@ -5,6 +5,7 @@ struct AppIconPreset: Identifiable, Hashable {
     let name: String
     let targetBundleID: String
     let symbolName: String
+    let previewAssetName: String?
     let accentHex: String
     let secondaryHex: String
     let styleTag: String
@@ -15,15 +16,27 @@ struct AppIconPreset: Identifiable, Hashable {
             name: "Obsidian Glass",
             targetBundleID: "com.xynx.app",
             symbolName: "sparkles",
+            previewAssetName: "IconObsidianPreview",
             accentHex: "#22D3EE",
             secondaryHex: "#6366F1",
             styleTag: "Chính thức"
+        ),
+        AppIconPreset(
+            id: "xynx_neon_prism",
+            name: "Neon Prism",
+            targetBundleID: "com.xynx.app",
+            symbolName: "diamond.fill",
+            previewAssetName: "IconNeonPrism",
+            accentHex: "#EC4899",
+            secondaryHex: "#22D3EE",
+            styleTag: "Mới • v0.2"
         ),
         AppIconPreset(
             id: "safari_cyber",
             name: "Cyber Compass",
             targetBundleID: "com.apple.mobilesafari",
             symbolName: "safari.fill",
+            previewAssetName: nil,
             accentHex: "#06B6D4",
             secondaryHex: "#0F172A",
             styleTag: "Icon Pack"
@@ -33,6 +46,7 @@ struct AppIconPreset: Identifiable, Hashable {
             name: "Aurora Audio",
             targetBundleID: "com.apple.Music",
             symbolName: "waveform",
+            previewAssetName: nil,
             accentHex: "#A855F7",
             secondaryHex: "#EC4899",
             styleTag: "Icon Pack"
@@ -42,6 +56,7 @@ struct AppIconPreset: Identifiable, Hashable {
             name: "Mono Shutter",
             targetBundleID: "com.apple.camera",
             symbolName: "camera.aperture",
+            previewAssetName: nil,
             accentHex: "#E2E8F0",
             secondaryHex: "#334155",
             styleTag: "Tối giản"
@@ -51,17 +66,9 @@ struct AppIconPreset: Identifiable, Hashable {
             name: "Vault Blue",
             targetBundleID: "com.apple.DocumentsApp",
             symbolName: "folder.fill",
+            previewAssetName: nil,
             accentHex: "#3B82F6",
             secondaryHex: "#1E293B",
-            styleTag: "Tối giản"
-        ),
-        AppIconPreset(
-            id: "settings_gear",
-            name: "Carbon Gear",
-            targetBundleID: "com.apple.Preferences",
-            symbolName: "gearshape.2.fill",
-            accentHex: "#64748B",
-            secondaryHex: "#0F172A",
             styleTag: "Tối giản"
         )
     ]

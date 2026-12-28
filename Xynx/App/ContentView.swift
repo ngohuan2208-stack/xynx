@@ -11,6 +11,12 @@ struct ContentView: View {
                 }
                 .tag(AppState.Tab.home)
 
+            WallpapersView()
+                .tabItem {
+                    Label("Hình nền", systemImage: "photo.stack.fill")
+                }
+                .tag(AppState.Tab.wallpapers)
+
             TweaksView()
                 .tabItem {
                     Label("Tinh chỉnh", systemImage: "slider.horizontal.3")
@@ -28,12 +34,11 @@ struct ContentView: View {
                     Label("Tệp", systemImage: "folder.fill")
                 }
                 .tag(AppState.Tab.files)
-
-            SettingsView()
-                .tabItem {
-                    Label("Cài đặt", systemImage: "gearshape.fill")
-                }
-                .tag(AppState.Tab.settings)
+        }
+        .onOpenURL { url in
+            if url.pathExtension.lowercased() == "tendies" {
+                appState.importTendies(from: url)
+            }
         }
         .alert("Xynx", isPresented: Binding(
             get: { appState.statusBanner != nil },

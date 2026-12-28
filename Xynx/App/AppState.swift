@@ -7,9 +7,12 @@ final class AppState: ObservableObject {
     let accessProvider: SandboxAccessProvider
     let patchEngine: PatchEngine
     let gestaltEditor: MobileGestaltEditor
+    let wallpaperManager: TendiesWallpaperManager
     let compatibility: SystemCompatibilityInfo
 
     @Published var patches: [PatchPackage] = []
+    @Published var wallpapers: [TendiesWallpaperPackage] = []
+    @Published var activeWallpaperID: String?
     @Published var backups: [BackupSnapshot] = []
     @Published var gestaltFlags: [String: Bool] = [:]
     @Published var temporaryCacheBytes: Int64 = 0
@@ -18,10 +21,10 @@ final class AppState: ObservableObject {
 
     enum Tab: Hashable {
         case home
+        case wallpapers
         case tweaks
         case patches
         case files
-        case settings
     }
 
     init() {
@@ -31,12 +34,15 @@ final class AppState: ObservableObject {
         self.accessProvider = provider
         self.patchEngine = PatchEngine(store: store, accessProvider: provider)
         self.gestaltEditor = MobileGestaltEditor(store: store)
+        self.wallpaperManager = TendiesWallpaperManager(store: store, accessProvider: provider)
         self.compatibility = SystemCompatibilityInfo.current()
         refreshAll()
     }
 
     func refreshAll() {
         patches = patchEngine.loadAllPatches()
+        wallpapers = wallpaperManager.loadCatalog()
+        activeWallpaperID = wallpaperManager.loadActiveWallpaperID()
         backups = store.loadBackups()
         gestaltFlags = gestaltEditor.loadExtraFlags()
         temporaryCacheBytes = store.calculateTemporaryCacheSize()
@@ -63,6 +69,51 @@ final class AppState: ObservableObject {
             showBanner("Đã áp dụng \(result.appliedFiles) file (đã sao lưu \(result.backupSnapshots.count) bản gốc).")
         } catch {
             showBanner("Lỗi áp dụng patch: \(error.localizedDescription)")
+        }
+    }
+
+    func importTendies(from url: URL) {
+        do {
+            let pkg = try wallpaperManager.importTendiesFile(from: url)
+            refreshAll()
+            selectedTab = .wallpapers
+            showBanner("Đã nhập hình nền \"\(pkg.displayName)\" (\(pkg.formattedSize)).")
+        } catch {
+            showBanner("Không thể nhập tệp .tendies: \(error.localizedDescription)")
+        }
+    }
+
+    func applyWallpaper(_ package: TendiesWallpaperPackage) {
+        do {
+            let snapshot = try wallpaperManager.applyWallpaper(package)
+            refreshAll()
+            if snapshot != nil {
+                showBanner("Đã áp dụng hình nền \"\(package.displayName)\" (đã tự động sao lưu cấu hình trước đó).")
+            } else {
+                showBanner("Đã áp dụng hình nền \"\(package.displayName)\" vào workspace Xynx.")
+            }
+        } catch {
+            showBanner("Lỗi áp dụng hình nền: \(error.localizedDescription)")
+        }
+    }
+
+    func removeActiveWallpaper() {
+        do {
+            try wallpaperManager.removeActiveWallpaper()
+            refreshAll()
+            showBanner("Đã gỡ hình nền đang kích hoạt.")
+        } catch {
+            showBanner("Không thể gỡ hình nền: \(error.localizedDescription)")
+        }
+    }
+
+    func deleteWallpaper(_ package: TendiesWallpaperPackage) {
+        do {
+            try wallpaperManager.deletePackage(package)
+            refreshAll()
+            showBanner("Đã xóa gói \"\(package.displayName)\".")
+        } catch {
+            showBanner("Không thể xóa gói hình nền: \(error.localizedDescription)")
         }
     }
 
@@ -119,4 +170,6 @@ extension Color {
     static let xynxCard = Color(hex: "#121624")
     static let xynxAccent = Color(hex: "#22D3EE")
     static let xynxSecondary = Color(hex: "#6366F1")
+    static let xynxEmerald = Color(hex: "#34D399")
+    static let xynxMagenta = Color(hex: "#EC4899")
 }

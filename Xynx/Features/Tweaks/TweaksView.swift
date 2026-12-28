@@ -27,14 +27,27 @@ struct TweaksView: View {
                 .padding(.horizontal)
 
                 ScrollView {
-                    switch selectedSegment {
-                    case .gestalt:
-                        gestaltSection
-                    case .icons:
-                        iconCustomizerSection
-                    case .cleaner:
-                        cleanerSection
+                    VStack(spacing: 14) {
+                        XynxBannerHeader(
+                            imageName: "TweaksBanner",
+                            badge: "SYSTEM LAB",
+                            badgeColor: .xynxAccent,
+                            secondaryBadge: selectedSegment.rawValue,
+                            title: "Tinh chỉnh & Giao diện",
+                            subtitle: "Bật cờ MobileGestalt (Dynamic Island…), tùy biến bộ icon riêng và dọn bộ nhớ tạm.",
+                            height: 152
+                        )
+
+                        switch selectedSegment {
+                        case .gestalt:
+                            gestaltSection
+                        case .icons:
+                            iconCustomizerSection
+                        case .cleaner:
+                            cleanerSection
+                        }
                     }
+                    .padding()
                 }
             }
             .background(Color.xynxBackground.ignoresSafeArea())
@@ -68,67 +81,61 @@ struct TweaksView: View {
     private var gestaltSection: some View {
         let diff = appState.gestaltEditor.computeDiff(newFlags: draftFlags)
 
-        return VStack(spacing: 14) {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("MobileGestalt Lab")
-                        .font(.headline)
-                    Text("Chỉnh sửa an toàn trên bản sao plist kèm sao lưu tự động.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button {
-                    showXMLPreview = true
-                } label: {
-                    Label("XML", systemImage: "chevron.left.forwardslash.chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(Color.white.opacity(0.08))
-                        .clipShape(Capsule())
+        return VStack(spacing: 12) {
+            XynxGlassCard(padding: 14) {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Bản sao MobileGestalt")
+                            .font(.subheadline.weight(.bold))
+                        Text("Luôn tạo bản sao lưu trước khi ghi thay đổi.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button {
+                        showXMLPreview = true
+                    } label: {
+                        Label("XML", systemImage: "chevron.left.forwardslash.chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(Color.white.opacity(0.08))
+                            .clipShape(Capsule())
+                    }
                 }
             }
-            .padding(16)
-            .background(Color.xynxCard)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
 
             ForEach(GestaltTweakOption.presets) { option in
-                VStack(alignment: .leading, spacing: 8) {
-                    Toggle(isOn: Binding(
-                        get: { draftFlags[option.plistKey] ?? false },
-                        set: { draftFlags[option.plistKey] = $0 }
-                    )) {
-                        HStack(spacing: 12) {
-                            Image(systemName: option.iconName)
-                                .font(.title3)
-                                .foregroundStyle(Color.xynxAccent)
-                                .frame(width: 36, height: 36)
-                                .background(Color.xynxAccent.opacity(0.14))
-                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                XynxGlassCard(cornerRadius: 18, padding: 14) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle(isOn: Binding(
+                            get: { draftFlags[option.plistKey] ?? false },
+                            set: { draftFlags[option.plistKey] = $0 }
+                        )) {
+                            HStack(spacing: 12) {
+                                Image(systemName: option.iconName)
+                                    .font(.title3)
+                                    .foregroundStyle(Color.xynxAccent)
+                                    .frame(width: 38, height: 38)
+                                    .background(Color.xynxAccent.opacity(0.14))
+                                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
 
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(option.title)
-                                    .font(.subheadline.weight(.semibold))
-                                Text(option.subtitle)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(option.title)
+                                        .font(.subheadline.weight(.semibold))
+                                    Text(option.subtitle)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
                             }
                         }
-                    }
-                    .tint(.xynxAccent)
+                        .tint(.xynxAccent)
 
-                    Text("Key: \(option.plistKey) • \(option.riskNote)")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        Text("Key: \(option.plistKey) • \(option.riskNote)")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                .padding(14)
-                .background(Color.xynxCard)
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(Color.white.opacity(0.06), lineWidth: 1)
-                )
             }
 
             HStack(spacing: 12) {
@@ -157,43 +164,46 @@ struct TweaksView: View {
                 .disabled(diff.isEmpty)
             }
         }
-        .padding()
     }
 
     private var iconCustomizerSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Bộ Icon tùy chỉnh")
-                    .font(.headline)
-                Text("Xem trước các mẫu icon pack của riêng Xynx và áp dụng qua workspace / preset cấu hình.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.xynxCard)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                ForEach(AppIconPreset.defaults) { preset in
-                    VStack(spacing: 12) {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+            ForEach(AppIconPreset.defaults) { preset in
+                XynxGlassCard(cornerRadius: 20, padding: 14) {
+                    VStack(spacing: 11) {
                         ZStack {
-                            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                .fill(
-                                    LinearGradient(
-                                        colors: [Color(hex: preset.accentHex), Color(hex: preset.secondaryHex)],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
+                            if let preview = preset.previewAssetName {
+                                Image(preview)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: 78, height: 78)
+                                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                            .stroke(Color.white.opacity(0.16), lineWidth: 1)
                                     )
-                                )
-                                .frame(width: 72, height: 72)
+                            } else {
+                                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                    .fill(
+                                        LinearGradient(
+                                            colors: [Color(hex: preset.accentHex), Color(hex: preset.secondaryHex)],
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        )
+                                    )
+                                    .frame(width: 78, height: 78)
 
-                            Image(systemName: preset.symbolName)
-                                .font(.title.weight(.semibold))
-                                .foregroundStyle(.white)
+                                Image(systemName: preset.symbolName)
+                                    .font(.title.weight(.semibold))
+                                    .foregroundStyle(.white)
+                            }
                         }
 
-                        VStack(spacing: 2) {
+                        VStack(spacing: 3) {
+                            XynxBadgePill(
+                                text: preset.styleTag,
+                                color: preset.previewAssetName != nil ? .xynxMagenta : .xynxAccent
+                            )
                             Text(preset.name)
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(.white)
@@ -204,31 +214,23 @@ struct TweaksView: View {
                         }
 
                         Button {
-                            appState.showBanner("Đã chọn preset \"\(preset.name)\" cho \(preset.targetBundleID).")
+                            appState.showBanner("Đã chọn mẫu icon \"\(preset.name)\" cho \(preset.targetBundleID).")
                         } label: {
                             Text("Áp dụng mẫu")
-                                .font(.caption.weight(.semibold))
+                                .font(.caption.weight(.bold))
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, 7)
-                                .background(Color.white.opacity(0.08))
-                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .padding(.vertical, 8)
+                                .background(Color.white.opacity(0.09))
+                                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                         }
                     }
-                    .padding(14)
-                    .background(Color.xynxCard)
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .stroke(Color.white.opacity(0.06), lineWidth: 1)
-                    )
                 }
             }
         }
-        .padding()
     }
 
     private var cleanerSection: some View {
-        VStack(spacing: 14) {
+        XynxGlassCard(cornerRadius: 22, padding: 22) {
             VStack(spacing: 12) {
                 Image(systemName: "sparkles")
                     .font(.largeTitle)
@@ -242,7 +244,7 @@ struct TweaksView: View {
                     appState.clearCache()
                 } label: {
                     Label("Dọn ngay", systemImage: "trash.fill")
-                        .font(.subheadline.weight(.semibold))
+                        .font(.subheadline.weight(.bold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
                         .background(Color.xynxAccent)
@@ -250,11 +252,7 @@ struct TweaksView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
             }
-            .padding(20)
-            .background(Color.xynxCard)
-            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
-        .padding()
     }
 
     private var diffPreviewSheet: some View {

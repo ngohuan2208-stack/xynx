@@ -9,38 +9,59 @@ struct PatchesView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
+            ScrollView {
+                VStack(spacing: 14) {
+                    XynxBannerHeader(
+                        imageName: "PatchBanner",
+                        badge: ".3105 ENGINE",
+                        badgeColor: .xynxSecondary,
+                        secondaryBadge: "\(appState.patches.count) gói",
+                        title: "Kho Patch di động",
+                        subtitle: "Tạo workspace .3105, cấu hình biến động qua settings.json và sao lưu tự động.",
+                        height: 158
+                    )
+
                     ForEach(appState.patches) { patch in
                         NavigationLink {
                             PatchDetailView(patch: patch)
                         } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: "shippingbox.fill")
-                                    .font(.title3)
-                                    .foregroundStyle(Color.xynxSecondary)
-                                    .frame(width: 40, height: 40)
-                                    .background(Color.xynxSecondary.opacity(0.16))
-                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            XynxGlassCard(cornerRadius: 18, padding: 14) {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "shippingbox.fill")
+                                        .font(.title3)
+                                        .foregroundStyle(Color.xynxSecondary)
+                                        .frame(width: 44, height: 44)
+                                        .background(Color.xynxSecondary.opacity(0.16))
+                                        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
 
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(patch.name)
-                                        .font(.headline)
-                                    Text("\(patch.mappings.count) tệp ánh xạ • \(patch.settings.fields.count) tùy chỉnh")
-                                        .font(.caption)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(patch.name)
+                                            .font(.headline)
+                                            .foregroundStyle(.white)
+                                        Text("\(patch.mappings.count) tệp ánh xạ • \(patch.settings.fields.count) tùy chỉnh")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+
+                                    Spacer()
+
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption.weight(.bold))
                                         .foregroundStyle(.secondary)
                                 }
                             }
-                            .padding(.vertical, 4)
                         }
+                        .buttonStyle(.plain)
                     }
-                } header: {
-                    Text("Workspace tương thích .3105")
-                } footer: {
+
                     Text("Mỗi patch lưu tại XynxWorkspace/Patches/<tên>/ gồm settings.json cùng hai thư mục Application/ và AppGroup/.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 4)
                 }
+                .padding()
             }
-            .scrollContentBackground(.hidden)
             .background(Color.xynxBackground.ignoresSafeArea())
             .navigationTitle("Patch .3105")
             .toolbar {

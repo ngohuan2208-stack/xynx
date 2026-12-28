@@ -2,122 +2,93 @@ import SwiftUI
 
 struct HomeView: View {
     @EnvironmentObject private var appState: AppState
+    @State private var showSettings = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 18) {
-                    heroCard
+                VStack(spacing: 16) {
+                    XynxBannerHeader(
+                        imageName: "HeroBanner",
+                        badge: "XYNX 0.2",
+                        badgeColor: .xynxAccent,
+                        secondaryBadge: appState.accessProvider.capabilityLevel.displayTitle,
+                        title: "Tinh chỉnh & Quản lý iOS",
+                        subtitle: "Hình nền .tendies • Patch .3105 • MobileGestalt Lab • Icon Pack • Sao lưu an toàn",
+                        height: 192
+                    )
+
                     deviceStatusCard
+
                     quickActionsGrid
+
+                    featuredWallpaperStrip
+
                     overviewNoticeCard
                 }
                 .padding()
             }
             .background(Color.xynxBackground.ignoresSafeArea())
             .navigationTitle("Xynx")
-        }
-    }
-
-    private var heroCard: some View {
-        ZStack(alignment: .bottomLeading) {
-            Image("HeroBanner")
-                .resizable()
-                .scaledToFill()
-                .frame(height: 185)
-                .clipped()
-                .overlay(
-                    LinearGradient(
-                        colors: [.black.opacity(0.15), .black.opacity(0.75)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Text("XYNX 0.1")
-                        .font(.caption.weight(.bold))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(Color.xynxAccent.opacity(0.22))
-                        .foregroundStyle(Color.xynxAccent)
-                        .clipShape(Capsule())
-
-                    Text(appState.accessProvider.capabilityLevel.displayTitle)
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(Color.white.opacity(0.12))
-                        .foregroundStyle(.white.opacity(0.9))
-                        .clipShape(Capsule())
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showSettings = true
+                    } label: {
+                        Image(systemName: "gearshape.fill")
+                            .foregroundStyle(.white.opacity(0.9))
+                    }
                 }
-
-                Text("Quản lý Patch & Tinh chỉnh iOS")
-                    .font(.title2.weight(.bold))
-                    .foregroundStyle(.white)
-
-                Text("Tương thích workspace .3105 • MobileGestalt Lab • Icon Pack • Sao lưu an toàn")
-                    .font(.footnote)
-                    .foregroundStyle(.white.opacity(0.78))
             }
-            .padding(18)
+            .sheet(isPresented: $showSettings) {
+                SettingsView()
+            }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(Color.white.opacity(0.1), lineWidth: 1)
-        )
     }
 
     private var deviceStatusCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("Trạng thái thiết bị", systemImage: "iphone.gen3")
-                .font(.headline)
-                .foregroundStyle(.white)
+        XynxGlassCard {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Label("Trạng thái thiết bị", systemImage: "iphone.gen3")
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                    Spacer()
+                    XynxBadgePill(
+                        text: appState.compatibility.isSimulator ? "SIMULATOR" : "DEVICE",
+                        color: .xynxEmerald
+                    )
+                }
 
-            HStack(spacing: 12) {
-                statPill(title: "Phiên bản", value: "\(appState.compatibility.osName) \(appState.compatibility.osVersion)")
-                statPill(title: "Build", value: appState.compatibility.buildNumber)
-                statPill(title: "Model", value: appState.compatibility.deviceModel)
-            }
+                HStack(spacing: 10) {
+                    XynxMetricTile(title: "Hệ điều hành", value: "\(appState.compatibility.osName) \(appState.compatibility.osVersion)")
+                    XynxMetricTile(title: "Build", value: appState.compatibility.buildNumber)
+                    XynxMetricTile(title: "Model", value: appState.compatibility.deviceModel)
+                }
 
-            HStack(spacing: 12) {
-                statPill(title: "Patch .3105", value: "\(appState.patches.count) gói")
-                statPill(title: "Bản sao lưu", value: "\(appState.backups.count)")
+                HStack(spacing: 10) {
+                    XynxMetricTile(title: "Hình nền .tendies", value: "\(appState.wallpapers.count) gói", accent: .xynxAccent)
+                    XynxMetricTile(title: "Patch .3105", value: "\(appState.patches.count) gói", accent: .xynxSecondary)
+                    XynxMetricTile(title: "Sao lưu", value: "\(appState.backups.count)", accent: .xynxEmerald)
+                }
             }
         }
-        .padding(16)
-        .background(Color.xynxCard)
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .stroke(Color.white.opacity(0.06), lineWidth: 1)
-        )
-    }
-
-    private func statPill(title: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-            Text(value)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(Color.white.opacity(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private var quickActionsGrid: some View {
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+            actionCard(
+                title: "Hình nền .tendies",
+                subtitle: "Nhập & áp dụng",
+                icon: "photo.stack.fill",
+                color: .xynxMagenta
+            ) {
+                appState.selectedTab = .wallpapers
+            }
+
             actionCard(
                 title: "MobileGestalt",
-                subtitle: "Dynamic Island & cờ UI",
+                subtitle: "Dynamic Island & UI",
                 icon: "capsule.fill",
                 color: .xynxAccent
             ) {
@@ -134,15 +105,6 @@ struct HomeView: View {
             }
 
             actionCard(
-                title: "Trình duyệt Tệp",
-                subtitle: "Plist, JSON & Container",
-                icon: "folder.fill",
-                color: .emeraldAccent
-            ) {
-                appState.selectedTab = .files
-            }
-
-            actionCard(
                 title: "Dọn bộ nhớ tạm",
                 subtitle: ByteCountFormatter.string(fromByteCount: appState.temporaryCacheBytes, countStyle: .file),
                 icon: "sparkles",
@@ -153,62 +115,116 @@ struct HomeView: View {
         }
     }
 
-    private func actionCard(title: String, subtitle: String, icon: String, color: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 10) {
-                Image(systemName: icon)
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(color)
-                    .frame(width: 38, height: 38)
-                    .background(color.opacity(0.16))
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    private var featuredWallpaperStrip: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Hình nền nổi bật")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                Spacer()
+                Button("Xem tất cả") {
+                    appState.selectedTab = .wallpapers
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Color.xynxAccent)
+            }
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(appState.wallpapers.prefix(4)) { pkg in
+                        Button {
+                            appState.selectedTab = .wallpapers
+                        } label: {
+                            ZStack(alignment: .bottomLeading) {
+                                Group {
+                                    if let asset = pkg.previewAssetName {
+                                        Image(asset)
+                                            .resizable()
+                                            .scaledToFill()
+                                    } else {
+                                        LinearGradient(
+                                            colors: [Color.xynxSecondary, Color.xynxAccent],
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        )
+                                    }
+                                }
+                                .frame(width: 126, height: 186)
+                                .clipped()
+
+                                LinearGradient(
+                                    colors: [.clear, .black.opacity(0.75)],
+                                    startPoint: .center,
+                                    endPoint: .bottom
+                                )
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(pkg.displayName)
+                                        .font(.caption.weight(.bold))
+                                        .foregroundStyle(.white)
+                                        .lineLimit(1)
+                                    Text(pkg.author)
+                                        .font(.caption2)
+                                        .foregroundStyle(.white.opacity(0.72))
+                                }
+                                .padding(10)
+                            }
+                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                    .stroke(Color.white.opacity(0.1), lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14)
-            .background(Color.xynxCard)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .stroke(Color.white.opacity(0.06), lineWidth: 1)
-            )
+        }
+    }
+
+    private func actionCard(title: String, subtitle: String, icon: String, color: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            XynxGlassCard(cornerRadius: 18, padding: 14) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Image(systemName: icon)
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(color)
+                        .frame(width: 40, height: 40)
+                        .background(color.opacity(0.16))
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                        Text(subtitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .buttonStyle(.plain)
     }
 
     private var overviewNoticeCard: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "shield.lefthalf.filled")
-                .font(.title3)
-                .foregroundStyle(Color.xynxAccent)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Chế độ Workspace an toàn")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
-                Text("Bản mã nguồn này tách riêng lớp truy cập hệ thống qua protocol SandboxAccessProvider và không nhúng sẵn mã khai thác. Mọi thao tác sửa plist/patch đều chạy an toàn và tự sao lưu trước khi ghi.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+        XynxGlassCard(strokeColor: Color.xynxAccent.opacity(0.28), padding: 14) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "shield.lefthalf.filled")
+                    .font(.title3)
+                    .foregroundStyle(Color.xynxAccent)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Chế độ Workspace an toàn")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                    Text("Mọi thao tác sửa MobileGestalt, patch .3105 và hình nền .tendies đều đi qua SandboxAccessProvider và tự động tạo bản sao lưu trước khi ghi.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
-        .padding(14)
-        .background(Color.xynxCard)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(Color.xynxAccent.opacity(0.25), lineWidth: 1)
-        )
     }
-}
-
-private extension Color {
-    static let emeraldAccent = Color(hex: "#34D399")
 }
