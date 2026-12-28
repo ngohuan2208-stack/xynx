@@ -198,7 +198,7 @@ struct WallpapersView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
                     .background(isActive ? Color.xynxEmerald.opacity(0.18) : Color.xynxAccent)
-                    .foregroundStyle(isActive ? Color.xynxEmerald : .black)
+                    .foregroundStyle(isActive ? Color.xynxEmerald : Color.black)
                     .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
             }
             .buttonStyle(.plain)

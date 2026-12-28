@@ -158,7 +158,7 @@ struct TweaksView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
                         .background(diff.isEmpty ? Color.gray.opacity(0.25) : Color.xynxAccent)
-                        .foregroundStyle(diff.isEmpty ? .secondary : .black)
+                        .foregroundStyle(diff.isEmpty ? Color.secondary : Color.black)
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 .disabled(diff.isEmpty)
