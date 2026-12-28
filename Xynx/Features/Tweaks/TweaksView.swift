@@ -5,16 +5,29 @@ struct TweaksView: View {
     @EnvironmentObject private var appState: AppState
     @State private var draftFlags: [String: Bool] = [:]
     @State private var searchKey = ""
+    @State private var selectedFilter: KeyTypeFilter = .all
     @State private var selectedSegment: TweakSection = .gestalt
     @State private var showXMLPreview = false
     @State private var showDiffSheet = false
     @State private var showPlistImporter = false
+    @State private var showAddKeySheet = false
+    @State private var editingEntry: GestaltKeyEntry?
     @State private var saveAsBinary = false
 
     enum TweakSection: String, CaseIterable, Identifiable {
         case gestalt = "MobileGestalt"
         case tools = "Hệ thống"
         case icons = "Icon App"
+
+        var id: String { rawValue }
+    }
+
+    enum KeyTypeFilter: String, CaseIterable, Identifiable {
+        case all = "Tất cả"
+        case bool = "Bool"
+        case string = "String"
+        case number = "Number"
+        case data = "Data"
 
         var id: String { rawValue }
     }
@@ -37,8 +50,8 @@ struct TweaksView: View {
                             badge: "SYSTEM LAB",
                             badgeColor: .xynxAccent,
                             secondaryBadge: selectedSegment.rawValue,
-                            title: "Tinh chỉnh & Kiểm tra",
-                            subtitle: "Đọc/sửa tệp MobileGestalt thật, chuyển đổi XML/Binary plist, dọn cache & kiểm tra giới hạn sandbox.",
+                            title: "Tinh chỉnh nâng cao",
+                            subtitle: "Sửa khóa Bool/String/Number trong MobileGestalt thật, thêm/xóa khóa, kiểm tra Respring & tương thích.",
                             height: 150
                         )
 
@@ -92,13 +105,42 @@ struct TweaksView: View {
             .sheet(isPresented: $showDiffSheet) {
                 diffPreviewSheet
             }
+            .sheet(isPresented: $showAddKeySheet) {
+                GestaltKeyEditorSheet(
+                    title: "Thêm khóa mới (CacheExtra)",
+                    initialKey: "",
+                    initialType: .bool,
+                    initialValue: "true",
+                    isNewKey: true,
+                    saveAsBinary: saveAsBinary
+                )
+            }
+            .sheet(item: $editingEntry) { entry in
+                GestaltKeyEditorSheet(
+                    title: "Chỉnh sửa khóa",
+                    initialKey: entry.key,
+                    initialType: entry.editableType ?? .string,
+                    initialValue: entry.valueDescription,
+                    isNewKey: false,
+                    saveAsBinary: saveAsBinary
+                )
+            }
         }
     }
 
     private var gestaltSection: some View {
         let diff = appState.gestaltEditor.computeBoolDiff(newFlags: draftFlags)
         let filteredEntries = appState.gestaltEntries.filter { entry in
-            searchKey.isEmpty || entry.key.localizedCaseInsensitiveContains(searchKey)
+            let matchesSearch = searchKey.isEmpty || entry.key.localizedCaseInsensitiveContains(searchKey)
+            let matchesType: Bool
+            switch selectedFilter {
+            case .all: matchesType = true
+            case .bool: matchesType = entry.valueType == "Bool"
+            case .string: matchesType = entry.valueType == "String"
+            case .number: matchesType = entry.valueType == "Number"
+            case .data: matchesType = entry.valueType == "Data" || entry.valueType == "Array"
+            }
+            return matchesSearch && matchesType
         }
 
         return VStack(spacing: 12) {
@@ -106,10 +148,10 @@ struct TweaksView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(appState.gestaltEditor.hasImportedFile ? "Đã nạp tệp MobileGestalt thật" : "Chưa có tệp MobileGestalt")
+                            Text(appState.gestaltEditor.hasImportedFile ? "Đã nạp MobileGestalt thật" : "Chưa có tệp MobileGestalt")
                                 .font(.subheadline.weight(.bold))
                             Text(appState.gestaltEditor.hasImportedFile
-                                 ? "\(appState.gestaltEditor.currentFileFormatLabel()) • SHA-256: \(appState.gestaltEditor.currentSHA256Short())…"
+                                 ? "\(appState.gestaltEntries.count) khóa • \(appState.gestaltEditor.currentFileFormatLabel()) • \(appState.gestaltEditor.currentSHA256Short())…"
                                  : "Nhập com.apple.MobileGestalt.plist thật để phân tích & chỉnh sửa.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
@@ -129,25 +171,39 @@ struct TweaksView: View {
                     }
 
                     if let fileURL = appState.gestaltEditor.currentFileURL {
-                        HStack(spacing: 10) {
-                            Button {
-                                showXMLPreview = true
-                            } label: {
-                                Label("Xem XML", systemImage: "chevron.left.forwardslash.chevron.right")
-                                    .font(.caption.weight(.semibold))
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 7)
-                                    .background(Color.white.opacity(0.08))
-                                    .clipShape(Capsule())
-                            }
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                Button {
+                                    showAddKeySheet = true
+                                } label: {
+                                    Label("Thêm khóa", systemImage: "plus")
+                                        .font(.caption.weight(.semibold))
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 7)
+                                        .background(Color.xynxSecondary.opacity(0.22))
+                                        .foregroundStyle(.white)
+                                        .clipShape(Capsule())
+                                }
 
-                            ShareLink(item: fileURL) {
-                                Label("Xuất tệp", systemImage: "square.and.arrow.up")
-                                    .font(.caption.weight(.semibold))
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 7)
-                                    .background(Color.white.opacity(0.08))
-                                    .clipShape(Capsule())
+                                Button {
+                                    showXMLPreview = true
+                                } label: {
+                                    Label("Xem XML", systemImage: "chevron.left.forwardslash.chevron.right")
+                                        .font(.caption.weight(.semibold))
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 7)
+                                        .background(Color.white.opacity(0.08))
+                                        .clipShape(Capsule())
+                                }
+
+                                ShareLink(item: fileURL) {
+                                    Label("Xuất tệp", systemImage: "square.and.arrow.up")
+                                        .font(.caption.weight(.semibold))
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 7)
+                                        .background(Color.white.opacity(0.08))
+                                        .clipShape(Capsule())
+                                }
                             }
                         }
                     }
@@ -166,13 +222,30 @@ struct TweaksView: View {
                             .stroke(Color.white.opacity(0.08), lineWidth: 1)
                     )
 
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(KeyTypeFilter.allCases) { filter in
+                            Button {
+                                selectedFilter = filter
+                            } label: {
+                                XynxBadgePill(
+                                    text: filter.rawValue,
+                                    color: selectedFilter == filter ? .black : .white,
+                                    solidBackground: selectedFilter == filter ? Color.xynxAccent : Color.white.opacity(0.08)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
                 XynxGlassCard(padding: 12) {
                     Toggle("Lưu ra định dạng Binary Plist", isOn: $saveAsBinary)
                         .font(.subheadline)
                         .tint(.xynxAccent)
                 }
 
-                ForEach(filteredEntries.prefix(80)) { entry in
+                ForEach(filteredEntries.prefix(120)) { entry in
                     XynxGlassCard(cornerRadius: 16, padding: 12) {
                         if entry.scope == "CacheExtra" && entry.isBool {
                             Toggle(isOn: Binding(
@@ -189,7 +262,7 @@ struct TweaksView: View {
                             }
                             .tint(.xynxAccent)
                         } else {
-                            HStack {
+                            HStack(spacing: 10) {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(entry.key)
                                         .font(.system(.caption, design: .monospaced).weight(.semibold))
@@ -202,6 +275,16 @@ struct TweaksView: View {
                                     .font(.caption2.monospaced())
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
+
+                                if entry.editableType != nil {
+                                    Button {
+                                        editingEntry = entry
+                                    } label: {
+                                        Image(systemName: "pencil.circle.fill")
+                                            .foregroundStyle(Color.xynxAccent)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
                             }
                         }
                     }
@@ -237,25 +320,49 @@ struct TweaksView: View {
     }
 
     private var toolsSection: some View {
-        VStack(spacing: 12) {
-            XynxGlassCard(padding: 16) {
+        let respringCap = appState.respringService.checkAvailability()
+
+        return VStack(spacing: 12) {
+            XynxGlassCard(strokeColor: respringCap.isSupported ? Color.xynxEmerald.opacity(0.3) : Color.orange.opacity(0.3), padding: 16) {
                 VStack(alignment: .leading, spacing: 10) {
-                    Label("Respring / Làm mới giao diện", systemImage: "arrow.clockwise.circle.fill")
-                        .font(.headline)
-                    Text("iOS App Sandbox không cho phép ứng dụng bên thứ ba đóng SpringBoard để respring toàn máy khi không có quyền hệ thống hoặc lỗ hổng thực thi. Nút bên dưới sẽ làm mới thật toàn bộ dữ liệu và cache trong Xynx.")
+                    HStack {
+                        Label("Respring an toàn", systemImage: "arrow.clockwise.circle.fill")
+                            .font(.headline)
+                        Spacer()
+                        XynxBadgePill(
+                            text: respringCap.shortLabel,
+                            color: respringCap.isSupported ? .xynxEmerald : .orange
+                        )
+                    }
+
+                    Text(respringCap.message)
                         .font(.caption)
                         .foregroundStyle(.secondary)
 
-                    Button {
-                        appState.reloadAppState()
-                    } label: {
-                        Label("Tải lại dữ liệu Xynx", systemImage: "arrow.triangle.2.circlepath")
-                            .font(.subheadline.weight(.bold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(Color.xynxSecondary.opacity(0.25))
-                            .foregroundStyle(.white)
-                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    HStack(spacing: 10) {
+                        Button {
+                            appState.triggerSafeRespringCheck()
+                        } label: {
+                            Label("Thử Respring", systemImage: "power")
+                                .font(.caption.weight(.bold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 11)
+                                .background(Color.orange.opacity(0.2))
+                                .foregroundStyle(.orange)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+
+                        Button {
+                            appState.reloadAppState()
+                        } label: {
+                            Label("Tải lại Xynx", systemImage: "arrow.triangle.2.circlepath")
+                                .font(.caption.weight(.bold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 11)
+                                .background(Color.xynxSecondary.opacity(0.25))
+                                .foregroundStyle(.white)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
                     }
                 }
             }
@@ -290,21 +397,22 @@ struct TweaksView: View {
                 }
             }
 
-            XynxGlassCard(padding: 16) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Label("Kiểm tra tương thích (chỉ đọc)", systemImage: "shield.lefthalf.filled")
-                        .font(.headline)
-                    LabeledContent("iOS", value: "\(appState.compatibility.osVersion) (\(appState.compatibility.buildNumber))")
-                        .font(.caption)
-                    LabeledContent("Khoảng tham khảo công khai", value: "iOS 15.0 – 27.3")
-                        .font(.caption)
-                    LabeledContent("Trạng thái phiên bản", value: appState.compatibility.isInDocumentedHotd0gVersionRange ? "Nằm trong khoảng" : "Ngoài khoảng")
-                        .font(.caption)
-                    Text(appState.compatibility.hotd0gReferenceNote)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+            NavigationLink {
+                CompatibilityView()
+            } label: {
+                XynxGlassCard(padding: 16) {
+                    HStack {
+                        Label("Mở màn hình Kiểm tra tương thích", systemImage: "checkmark.shield.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
+            .buttonStyle(.plain)
         }
     }
 
@@ -366,6 +474,88 @@ struct TweaksView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Đóng") { showDiffSheet = false }
+                }
+            }
+        }
+    }
+}
+
+struct GestaltKeyEditorSheet: View {
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.dismiss) private var dismiss
+
+    let title: String
+    let isNewKey: Bool
+    let saveAsBinary: Bool
+
+    @State private var keyName: String
+    @State private var valueType: GestaltValueType
+    @State private var rawValue: String
+
+    init(title: String, initialKey: String, initialType: GestaltValueType, initialValue: String, isNewKey: Bool, saveAsBinary: Bool) {
+        self.title = title
+        self.isNewKey = isNewKey
+        self.saveAsBinary = saveAsBinary
+        _keyName = State(initialValue: initialKey)
+        _valueType = State(initialValue: initialType)
+        _rawValue = State(initialValue: initialValue)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Khóa") {
+                    TextField("Tên khóa (ví dụ: MyCustomFlag)", text: $keyName)
+                        .disabled(!isNewKey)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .font(.system(.body, design: .monospaced))
+                }
+
+                Section("Kiểu & Giá trị") {
+                    Picker("Kiểu dữ liệu", selection: $valueType) {
+                        ForEach(GestaltValueType.allCases) { t in
+                            Text(t.rawValue).tag(t)
+                        }
+                    }
+
+                    if valueType == .bool {
+                        Toggle("Giá trị Bool", isOn: Binding(
+                            get: { (rawValue as NSString).boolValue },
+                            set: { rawValue = $0 ? "true" : "false" }
+                        ))
+                    } else {
+                        TextField("Giá trị", text: $rawValue)
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                            .font(.system(.body, design: .monospaced))
+                    }
+                }
+
+                if !isNewKey {
+                    Section {
+                        Button(role: .destructive) {
+                            appState.deleteGestaltExtraKey(keyName, asBinary: saveAsBinary)
+                            dismiss()
+                        } label: {
+                            Label("Xóa khóa này", systemImage: "trash")
+                                .frame(maxWidth: .infinity, alignment: .center)
+                        }
+                    }
+                }
+            }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Hủy") { dismiss() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Lưu") {
+                        appState.setGestaltExtraValue(key: keyName, type: valueType, rawValue: rawValue, asBinary: saveAsBinary)
+                        dismiss()
+                    }
+                    .disabled(keyName.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
         }

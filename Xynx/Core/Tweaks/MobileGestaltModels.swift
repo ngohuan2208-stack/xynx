@@ -1,5 +1,13 @@
 import Foundation
 
+enum GestaltValueType: String, CaseIterable, Identifiable {
+    case bool = "Bool"
+    case string = "String"
+    case number = "Number"
+
+    var id: String { rawValue }
+}
+
 struct GestaltKeyEntry: Identifiable, Hashable {
     var id: String { "\(scope):\(key)" }
     let scope: String
@@ -8,6 +16,7 @@ struct GestaltKeyEntry: Identifiable, Hashable {
     let valueDescription: String
     let isBool: Bool
     let boolValue: Bool?
+    let editableType: GestaltValueType?
 }
 
 struct GestaltDiffEntry: Identifiable, Hashable {
@@ -18,7 +27,8 @@ struct GestaltDiffEntry: Identifiable, Hashable {
 }
 
 /// Reads and edits a real user-imported `com.apple.MobileGestalt.plist` inside `XynxWorkspace/Tweaks/`.
-/// Supports both XML and binary plists, dynamic key discovery, SHA-256 backup-before-write, and XML export.
+/// Supports XML and binary plists, dynamic key parsing, Bool/String/Number edits, adding/deleting keys,
+/// SHA-256 backup-before-write, and XML export.
 final class MobileGestaltEditor {
     private let store: WorkspaceStore
 
@@ -84,23 +94,59 @@ final class MobileGestaltEditor {
     }
 
     func applyBoolFlags(_ newFlags: [String: Bool], saveAsBinary: Bool = false) throws -> BackupSnapshot {
+        try mutateCacheExtra(label: "Backup MobileGestalt trước khi lưu cờ Bool", saveAsBinary: saveAsBinary) { extra in
+            for (key, value) in newFlags {
+                extra[key] = value
+            }
+        }
+    }
+
+    func setExtraValue(key: String, type: GestaltValueType, rawValue: String, saveAsBinary: Bool = false) throws -> BackupSnapshot {
+        let cleanedKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanedKey.isEmpty else {
+            throw NSError(domain: "Xynx.Gestalt", code: 2, userInfo: [NSLocalizedDescriptionKey: "Tên khóa không được để trống."])
+        }
+
+        let converted: Any
+        switch type {
+        case .bool:
+            converted = (rawValue as NSString).boolValue
+        case .string:
+            converted = rawValue
+        case .number:
+            if let intVal = Int(rawValue.trimmingCharacters(in: .whitespaces)) {
+                converted = intVal
+            } else if let dblVal = Double(rawValue.trimmingCharacters(in: .whitespaces)) {
+                converted = dblVal
+            } else {
+                throw NSError(domain: "Xynx.Gestalt", code: 3, userInfo: [NSLocalizedDescriptionKey: "Giá trị Number không hợp lệ."])
+            }
+        }
+
+        return try mutateCacheExtra(label: "Backup MobileGestalt trước khi sửa \(cleanedKey)", saveAsBinary: saveAsBinary) { extra in
+            extra[cleanedKey] = converted
+        }
+    }
+
+    func deleteExtraKey(_ key: String, saveAsBinary: Bool = false) throws -> BackupSnapshot {
+        try mutateCacheExtra(label: "Backup MobileGestalt trước khi xóa \(key)", saveAsBinary: saveAsBinary) { extra in
+            extra.removeValue(forKey: key)
+        }
+    }
+
+    private func mutateCacheExtra(label: String, saveAsBinary: Bool, mutate: (inout [String: Any]) -> Void) throws -> BackupSnapshot {
         guard let url = currentFileURL else {
             throw NSError(domain: "Xynx.Gestalt", code: 1, userInfo: [NSLocalizedDescriptionKey: "Chưa nhập tệp com.apple.MobileGestalt.plist nào."])
         }
 
-        let snapshot = try store.createBackupSnapshot(
-            for: url,
-            label: "Backup MobileGestalt trước khi lưu chỉnh sửa"
-        )
+        let snapshot = try store.createBackupSnapshot(for: url, label: label)
 
         let data = try Data(contentsOf: url)
         var detectedFormat: PropertyListSerialization.PropertyListFormat = .xml
         var plist = (try PropertyListSerialization.propertyList(from: data, options: [], format: &detectedFormat) as? [String: Any]) ?? [:]
         var extra = (plist["CacheExtra"] as? [String: Any]) ?? [:]
 
-        for (key, value) in newFlags {
-            extra[key] = value
-        }
+        mutate(&extra)
         plist["CacheExtra"] = extra
 
         let outputFormat: PropertyListSerialization.PropertyListFormat = saveAsBinary ? .binary : .xml
@@ -146,7 +192,8 @@ final class MobileGestaltEditor {
                     valueType: "Bool",
                     valueDescription: b ? "true" : "false",
                     isBool: true,
-                    boolValue: b
+                    boolValue: b,
+                    editableType: scope == "CacheExtra" ? .bool : nil
                 )
             }
             return GestaltKeyEntry(
@@ -155,18 +202,27 @@ final class MobileGestaltEditor {
                 valueType: "Number",
                 valueDescription: num.stringValue,
                 isBool: false,
-                boolValue: nil
+                boolValue: nil,
+                editableType: scope == "CacheExtra" ? .number : nil
             )
         }
         if let str = value as? String {
-            return GestaltKeyEntry(scope: scope, key: key, valueType: "String", valueDescription: str, isBool: false, boolValue: nil)
+            return GestaltKeyEntry(
+                scope: scope,
+                key: key,
+                valueType: "String",
+                valueDescription: str,
+                isBool: false,
+                boolValue: nil,
+                editableType: scope == "CacheExtra" ? .string : nil
+            )
         }
         if let arr = value as? [Any] {
-            return GestaltKeyEntry(scope: scope, key: key, valueType: "Array", valueDescription: "\(arr.count) phần tử", isBool: false, boolValue: nil)
+            return GestaltKeyEntry(scope: scope, key: key, valueType: "Array", valueDescription: "\(arr.count) phần tử", isBool: false, boolValue: nil, editableType: nil)
         }
         if let data = value as? Data {
-            return GestaltKeyEntry(scope: scope, key: key, valueType: "Data", valueDescription: "\(data.count) bytes", isBool: false, boolValue: nil)
+            return GestaltKeyEntry(scope: scope, key: key, valueType: "Data", valueDescription: "\(data.count) bytes", isBool: false, boolValue: nil, editableType: nil)
         }
-        return GestaltKeyEntry(scope: scope, key: key, valueType: String(describing: type(of: value)), valueDescription: String(describing: value), isBool: false, boolValue: nil)
+        return GestaltKeyEntry(scope: scope, key: key, valueType: String(describing: type(of: value)), valueDescription: String(describing: value), isBool: false, boolValue: nil, editableType: nil)
     }
 }

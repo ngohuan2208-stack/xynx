@@ -1,32 +1,41 @@
-# Báo cáo trung thực — Xynx v0.3.0
+# Báo cáo trung thực — Xynx v0.4.0
 
-Tài liệu này ghi rõ từng phần của **Xynx v0.3.0**: chức năng nào **chạy thật hoàn toàn**, chức năng nào **đã gỡ bỏ dữ liệu giả/demo**, và giới hạn nào **không thể thực hiện trong iOS App Sandbox tiêu chuẩn**.
+Tài liệu này liệt kê chính xác từng hạng mục trong **Xynx v0.4.0**: phần nào **chạy thật**, phần nào **chỉ kiểm tra/tham khảo chỉ đọc**, và phần nào **bị giới hạn bởi iOS App Sandbox** kèm nguyên nhân cụ thể.
 
-## 1. Các chức năng hoạt động thật (không giả lập, không demo)
+## 1. Gia cố lõi & sửa edge case (đã hoàn thành)
 
-| Hạng mục | Tệp mã nguồn | Hoạt động thực tế |
+- **`ZipArchive.swift`**:
+  - Vá edge case Zip-Slip (`hasPrefix(canonicalDest.path + "/")` + từ chối đường dẫn bắt đầu `/`, chứa `\` hoặc `..`).
+  - Thêm kiểm tra **CRC-32 thật** bằng `zlib.crc32` để phát hiện tệp nén hỏng (`ZipError.crcMismatch`).
+  - Chặn tệp đơn vượt 256 MB, kiểm tra tràn số `UInt64` cho `localHeaderOffset` / `extraLen` / `commentLen`, bỏ qua rác `__MACOSX/` và `.DS_Store`.
+- **`WorkspaceStore.swift`**:
+  - Thêm `NSLock` bảo vệ đọc/ghi chỉ mục `Backups/index.json`.
+  - Chặn tạo/đổi tên trùng lặp, trống hoặc chứa `/`, `\`, `:`, `..`.
+  - Thêm `duplicateItem(at:)` (nhân bản thật kèm hậu tố tự động) và `storageBreakdown()` (đo thật dung lượng từng thư mục).
+- **`TendiesModels.swift`**:
+  - Xóa sạch tệp `.tendies` vừa chép nếu `inspectAndExtract` hoặc kiểm tra CRC-32 thất bại (không để rác trong `Wallpapers/`).
+- **`MobileGestaltModels.swift`**:
+  - Mở rộng từ chỉ sửa `Bool` sang sửa **Bool / String / Number**, **thêm khóa mới**, **xóa khóa** trong `CacheExtra` (mọi thao tác đều tạo backup SHA-256 trước khi ghi).
+
+## 2. Các phần hoạt động thật 100%
+
+| Hạng mục | Tệp chính | Trạng thái |
 | :--- | :--- | :--- |
-| **Giải nén ZIP thật (`zlib`)** | `Xynx/Core/Storage/ZipArchive.swift` | Đọc Central Directory, hỗ trợ `STORED (0)` & `DEFLATE (8)`, phát hiện tệp nén có mã hóa mật khẩu, chống path traversal (Zip-Slip). |
-| **Công cụ Plist / JSON / SHA-256** | `Xynx/Core/Storage/PlistJSONTools.swift` | Phát hiện XML vs Binary plist, chuyển đổi XML ↔ Binary plist, kiểm tra cú pháp, pretty-print JSON, deep-merge cho `.3105`, băm SHA-256 bằng `CryptoKit`. |
-| **Trình quản lý Patch `.3105`** | `Xynx/Core/PatchEngine/PatchEngine.swift` | Nhập và giải nén tệp `.3105` thật qua `fileImporter` / `onOpenURL`, đọc `settings.json`, thay thế biến `${field_id}`, trộn sâu plist/JSON, tự backup trước khi ghi, xóa gói. |
-| **Trình kiểm tra `.tendies`** | `Xynx/Core/Wallpapers/TendiesModels.swift` | Đã gỡ toàn bộ gói mẫu giả. Giải nén `.tendies` thật, đếm tệp & descriptor, tìm và hiển thị ảnh preview thật trong gói, tính SHA-256, chia sẻ & xóa. |
-| **MobileGestalt Plist Editor** | `Xynx/Core/Tweaks/MobileGestaltModels.swift` | Đã gỡ tệp plist giả. Chỉ làm việc trên tệp `com.apple.MobileGestalt.plist` thật do người dùng nhập; đọc động toàn bộ khóa trong `CacheExtra`, diff thật, lưu XML/Binary, xuất/chia sẻ, tự backup. |
-| **Trình quản lý Tệp** | `Xynx/Features/Files/FilesView.swift` | Tạo thư mục, tạo tệp (`.json`, `.plist`, `.txt`), đổi tên, xóa, chia sẻ (`ShareLink`), xem thông tin SHA-256, sửa & kiểm tra cú pháp trước khi lưu. |
-| **Backup & Khôi phục** | `Xynx/Core/Storage/WorkspaceStore.swift` | Không còn `seedSampleDataIfNeeded()`. Mọi bản sao lưu lưu kèm đường dẫn gốc tương đối và SHA-256, khôi phục về đúng vị trí cũ. |
-| **Thông số thiết bị & Dọn tạm** | `Xynx/Core/Compat/SystemCompatibility.swift` | Đọc thật phiên bản iOS, build `kern.osversion`, model, RAM, dung lượng trống/tổng, dung lượng workspace và xóa thật tệp trong `tmp/`. |
+| **Giải nén ZIP / `.3105` / `.tendies` + CRC-32** | `Xynx/Core/Storage/ZipArchive.swift` | Hoạt động thật bằng `zlib` tích hợp. |
+| **Trộn sâu Plist/JSON & chuyển XML↔Binary** | `Xynx/Core/Storage/PlistJSONTools.swift` | Hoạt động thật bằng `PropertyListSerialization` & `JSONSerialization`. |
+| **Quản lý Patch `.3105`** | `Xynx/Core/PatchEngine/PatchEngine.swift` | Nhập/giải nén, thay biến `${field_id}`, trộn sâu, backup & xóa gói thật. |
+| **Quản lý & kiểm tra `.tendies`** | `Xynx/Core/Wallpapers/TendiesModels.swift` | Giải nén, đếm descriptor, xem ảnh preview thật bên trong gói, SHA-256, chia sẻ & xóa. |
+| **MobileGestalt Plist Editor** | `Xynx/Core/Tweaks/MobileGestaltModels.swift` | Nạp plist thật, lọc kiểu dữ liệu, sửa Bool/String/Number, thêm/xóa khóa, Diff, lưu XML/Binary, xuất tệp. |
+| **Trình quản lý Tệp** | `Xynx/Features/Files/FilesView.swift` | Tạo thư mục/tệp, đổi tên, **nhân bản**, **giải nén trực tiếp `.zip`/`.3105`/`.tendies`**, xóa, chia sẻ, SHA-256. |
+| **Backup & Khôi phục** | `Xynx/Core/Storage/WorkspaceStore.swift` | Lưu kèm SHA-256 & đường dẫn gốc tương đối, khôi phục về đúng vị trí. |
+| **Kiểm tra tương thích & Diagnostics JSON** | `Xynx/Core/Compat/CompatibilityMatrix.swift`, `CompatibilityView.swift` | Đọc thật iOS/build/model/RAM/ổ cứng, xuất báo cáo JSON qua `ShareLink`. |
 
-## 2. Các giới hạn thực tế (không thể làm trong App Sandbox tiêu chuẩn)
+## 3. Phần chỉ ở mức kiểm tra tương thích / bị giới hạn bởi iOS App Sandbox
 
-- **Không tích hợp mã khai thác `hotd0g` hay cơ chế vượt sandbox**: Ứng dụng chỉ thực hiện **so sánh phiên bản chỉ đọc** để hiển thị thông tin tham khảo (khoảng phiên bản công khai iOS 15.0–27.3). Nó không gọi XPC hệ thống, không tạo/chạy exploit, và không tự mở quyền truy cập ngoài sandbox.
-- **Không ghi trực tiếp vào `MobileGestalt` hệ thống**: Chỉ đọc/sửa/xuất tệp `.plist` do người dùng nhập vào `XynxWorkspace/Tweaks/`.
-- **Không ghi trực tiếp `.tendies` vào `PosterBoard`**: Ứng dụng giải nén, xác minh, xem trước và đánh dấu gói đã chọn trong `XynxWorkspace/Wallpapers/`.
-- **Không thể ép respring `SpringBoard`**: Nút **Tải lại dữ liệu Xynx** chỉ làm mới trạng thái và cache nội bộ của ứng dụng, không giả vờ respring máy.
-- **Không đổi trực tiếp icon của app hệ thống khác**: Trên iOS tiêu chuẩn, app chỉ có thể đổi icon của chính nó qua API chính thức (`setAlternateIconName`).
-- **Tệp `.3105` có mật khẩu**: Trình giải nén `ZipArchive` phát hiện chính xác cờ mã hóa và báo lỗi rõ ràng thay vì bỏ qua âm thầm.
-
-## 3. Khác biệt chính so với v0.2.1
-
-- Xóa toàn bộ dữ liệu demo tự tạo (`seedSampleDataIfNeeded`, `ObsidianFlow.tendies`/`AuroraGlass.tendies` giả, `MobileGestalt` giả, `com.example.demoapp` giả).
-- Thêm engine ZIP thật không phụ thuộc thư viện ngoài (`zlib` có sẵn trong iOS SDK).
-- Thêm `PlistJSONTools` (SHA-256, kiểm tra cú pháp, chuyển đổi XML↔Binary, deep-merge thật).
-- Nâng cấp `FilesView`, `PatchesView`, `WallpapersView`, `TweaksView`, `HomeView`, `SettingsView` để phản ánh trung thực 100% trạng thái thật trên đĩa.
+| Tính năng | Trạng thái | Nguyên nhân cụ thể |
+| :--- | :--- | :--- |
+| **Kiểm tra phiên bản kiểu `hotd0g`** | Chỉ tham khảo (đọc phiên bản) | Chỉ so sánh `ProcessInfo.operatingSystemVersion` với khoảng công khai `iOS 15.0 – 27.3`. **Không** tích hợp mã khai thác, **không** gọi XPC hệ thống, **không** tự mở quyền ngoài sandbox. |
+| **Respring `SpringBoard` (`RespringService`)** | Không hỗ trợ trong App Sandbox | Ứng dụng bên thứ ba chạy trong App Sandbox không có quyền kết thúc tiến trình `SpringBoard`. `triggerSafeRespring()` kiểm tra trước và trả về thông báo rõ ràng; nút **Tải lại Xynx** chỉ làm mới dữ liệu nội bộ app. |
+| **Ghi trực tiếp `MobileGestalt` hệ thống** | Không hỗ trợ trong App Sandbox | iOS chặn ứng dụng ghi vào đường dẫn hệ thống; chỉ chỉnh sửa bản sao `.plist` do người dùng nhập vào workspace. |
+| **Áp dụng `.tendies` vào `PosterBoard`** | Không hỗ trợ trong App Sandbox | App không có quyền ghi vào container của `PosterBoard`; chỉ giải nén, kiểm tra, xem trước và đánh dấu gói trong `XynxWorkspace/Wallpapers/`. |
+| **Đổi icon app hệ thống khác** | Không hỗ trợ | iOS tiêu chuẩn chỉ cho phép app đổi icon của chính nó qua `UIApplication.shared.setAlternateIconName`. |

@@ -115,6 +115,22 @@ struct DirectoryListView: View {
                                 Label("Chia sẻ", systemImage: "square.and.arrow.up")
                             }
                             .tint(Color.xynxAccent)
+
+                            Button {
+                                duplicateItem(item)
+                            } label: {
+                                Label("Nhân bản", systemImage: "doc.on.doc")
+                            }
+                            .tint(Color.xynxSecondary)
+
+                            if ["zip", "3105", "tendies"].contains(item.fileExtension) {
+                                Button {
+                                    extractArchive(item)
+                                } label: {
+                                    Label("Giải nén", systemImage: "archivebox")
+                                }
+                                .tint(Color.xynxEmerald)
+                            }
                         }
                     }
                 }
@@ -217,6 +233,29 @@ struct DirectoryListView: View {
             appState.refreshAll()
         } catch {
             appState.showBanner("Lỗi đổi tên: \(error.localizedDescription)")
+        }
+    }
+
+    private func duplicateItem(_ item: WorkspaceFileItem) {
+        do {
+            _ = try appState.store.duplicateItem(at: item.url)
+            reload()
+            appState.refreshAll()
+        } catch {
+            appState.showBanner("Lỗi nhân bản: \(error.localizedDescription)")
+        }
+    }
+
+    private func extractArchive(_ item: WorkspaceFileItem) {
+        do {
+            let folderName = item.url.deletingPathExtension().lastPathComponent
+            let dest = directoryURL.appendingPathComponent("\(folderName)-extracted", isDirectory: true)
+            let entries = try ZipArchive.extract(archiveURL: item.url, to: dest)
+            reload()
+            appState.refreshAll()
+            appState.showBanner("Đã giải nén \(entries.count) mục vào \(dest.lastPathComponent).")
+        } catch {
+            appState.showBanner("Lỗi giải nén: \(error.localizedDescription)")
         }
     }
 

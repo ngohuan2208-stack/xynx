@@ -12,6 +12,9 @@ struct ZipEntry: Identifiable, Hashable {
     let localHeaderOffset: UInt32
 
     var isDirectory: Bool { name.hasSuffix("/") }
+    var isMacMetadata: Bool {
+        name.hasPrefix("__MACOSX/") || (name as NSString).lastPathComponent == ".DS_Store"
+    }
 }
 
 enum ZipError: LocalizedError {
@@ -19,54 +22,67 @@ enum ZipError: LocalizedError {
     case unsupportedCompression(UInt16)
     case encryptedEntry(String)
     case decompressionFailed(String)
+    case crcMismatch(String)
     case unsafePath(String)
+    case entryTooLarge(String)
 
     var errorDescription: String? {
         switch self {
         case .invalidArchive:
-            return "Tệp không phải định dạng ZIP hợp lệ."
+            return "Tệp không phải định dạng ZIP hợp lệ (thiếu EOCD hoặc Central Directory hỏng)."
         case .unsupportedCompression(let method):
             return "Không hỗ trợ phương thức nén ZIP (\(method))."
         case .encryptedEntry(let name):
             return "Tệp nén được mã hóa (cần mật khẩu): \(name)."
         case .decompressionFailed(let name):
             return "Giải nén thất bại cho tệp: \(name)."
+        case .crcMismatch(let name):
+            return "Sai mã kiểm tra CRC-32 (tệp có thể bị hỏng): \(name)."
         case .unsafePath(let name):
             return "Đường dẫn không an toàn trong tệp nén: \(name)."
+        case .entryTooLarge(let name):
+            return "Tệp bên trong vượt quá giới hạn an toàn (256 MB): \(name)."
         }
     }
 }
 
-/// Pure Swift + system `zlib` ZIP reader/extractor supporting STORED (0) and DEFLATE (8).
+/// Pure Swift + system `zlib` ZIP reader/extractor supporting STORED (0) and DEFLATE (8)
+/// with strict path-traversal protection and CRC-32 integrity checks.
 enum ZipArchive {
     private static let eocdSignature: UInt32 = 0x06054b50
     private static let centralDirSignature: UInt32 = 0x02014b50
     private static let localHeaderSignature: UInt32 = 0x04034b50
+    private static let maxSingleEntryBytes: UInt64 = 256 * 1024 * 1024
 
     static func listEntries(at archiveURL: URL) throws -> [ZipEntry] {
         let data = try Data(contentsOf: archiveURL, options: [.mappedIfSafe])
         return try parseCentralDirectory(in: data)
     }
 
-    static func extract(archiveURL: URL, to destinationURL: URL) throws -> [ZipEntry] {
+    static func extract(archiveURL: URL, to destinationURL: URL, verifyCRC: Bool = true) throws -> [ZipEntry] {
         let data = try Data(contentsOf: archiveURL, options: [.mappedIfSafe])
         let entries = try parseCentralDirectory(in: data)
         let fm = FileManager.default
         let canonicalDest = destinationURL.standardizedFileURL
+        let destPrefix = canonicalDest.path.hasSuffix("/") ? canonicalDest.path : canonicalDest.path + "/"
 
         try fm.createDirectory(at: canonicalDest, withIntermediateDirectories: true)
 
+        var extracted: [ZipEntry] = []
         for entry in entries {
-            let safeRelative = sanitizeRelativePath(entry.name)
+            if entry.isMacMetadata { continue }
+
+            let safeRelative = try validateAndSanitizeRelativePath(entry.name)
             guard !safeRelative.isEmpty else { continue }
 
             let targetURL = canonicalDest.appendingPathComponent(safeRelative).standardizedFileURL
-            guard targetURL.path.hasPrefix(canonicalDest.path) else {
+            guard targetURL.path == canonicalDest.path || targetURL.path.hasPrefix(destPrefix) else {
                 throw ZipError.unsafePath(entry.name)
             }
 
             if entry.isDirectory {
                 try fm.createDirectory(at: targetURL, withIntermediateDirectories: true)
+                extracted.append(entry)
                 continue
             }
 
@@ -74,17 +90,39 @@ enum ZipArchive {
                 throw ZipError.encryptedEntry(entry.name)
             }
 
+            if UInt64(entry.uncompressedSize) > maxSingleEntryBytes {
+                throw ZipError.entryTooLarge(entry.name)
+            }
+
             let fileData = try readEntryData(entry, from: data)
+
+            if verifyCRC && entry.crc32 != 0 {
+                let computed = computeCRC32(of: fileData)
+                if computed != entry.crc32 {
+                    throw ZipError.crcMismatch(entry.name)
+                }
+            }
+
             try fm.createDirectory(at: targetURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             try fileData.write(to: targetURL, options: .atomic)
+            extracted.append(entry)
         }
 
-        return entries
+        return extracted
     }
 
     static func hasEncryptedEntries(at archiveURL: URL) -> Bool {
         guard let entries = try? listEntries(at: archiveURL) else { return false }
         return entries.contains(where: \.isEncrypted)
+    }
+
+    static func computeCRC32(of data: Data) -> UInt32 {
+        var crc = zlib.crc32(0, nil, 0)
+        data.withUnsafeBytes { raw in
+            guard let base = raw.bindMemory(to: Bytef.self).baseAddress else { return }
+            crc = zlib.crc32(crc, base, uInt(data.count))
+        }
+        return UInt32(crc & 0xffffffff)
     }
 
     private static func parseCentralDirectory(in data: Data) throws -> [ZipEntry] {
@@ -105,13 +143,13 @@ enum ZipArchive {
         guard let eocd = eocdOffset else { throw ZipError.invalidArchive }
 
         let totalEntries = Int(readUInt16LE(data, at: eocd + 10))
-        let cdOffset = Int(readUInt32LE(data, at: eocd + 16))
-        guard cdOffset >= 0 && cdOffset <= data.count else { throw ZipError.invalidArchive }
+        let cdOffset64 = UInt64(readUInt32LE(data, at: eocd + 16))
+        guard cdOffset64 <= UInt64(data.count) else { throw ZipError.invalidArchive }
 
         var entries: [ZipEntry] = []
-        entries.reserveCapacity(totalEntries)
+        entries.reserveCapacity(min(totalEntries, 4096))
 
-        var cursor = cdOffset
+        var cursor = Int(cdOffset64)
         for _ in 0..<totalEntries {
             guard cursor + 46 <= data.count,
                   readUInt32LE(data, at: cursor) == centralDirSignature else {
@@ -130,7 +168,8 @@ enum ZipArchive {
 
             let nameStart = cursor + 46
             let nameEnd = nameStart + nameLen
-            guard nameEnd + extraLen + commentLen <= data.count else {
+            let recordEnd = nameEnd + extraLen + commentLen
+            guard nameEnd <= data.count, recordEnd <= data.count else {
                 throw ZipError.invalidArchive
             }
 
@@ -147,7 +186,7 @@ enum ZipArchive {
                 localHeaderOffset: localOffset
             ))
 
-            cursor = nameEnd + extraLen + commentLen
+            cursor = recordEnd
         }
 
         return entries
@@ -155,21 +194,22 @@ enum ZipArchive {
 
     private static func readEntryData(_ entry: ZipEntry, from data: Data) throws -> Data {
         let offset = Int(entry.localHeaderOffset)
-        guard offset + 30 <= data.count,
+        guard offset >= 0,
+              offset + 30 <= data.count,
               readUInt32LE(data, at: offset) == localHeaderSignature else {
             throw ZipError.invalidArchive
         }
 
         let nameLen = Int(readUInt16LE(data, at: offset + 26))
         let extraLen = Int(readUInt16LE(data, at: offset + 28))
-        let dataStart = offset + 30 + nameLen + extraLen
-        let dataEnd = dataStart + Int(entry.compressedSize)
+        let dataStart64 = UInt64(offset) + 30 + UInt64(nameLen) + UInt64(extraLen)
+        let dataEnd64 = dataStart64 + UInt64(entry.compressedSize)
 
-        guard dataStart >= 0 && dataEnd <= data.count else {
+        guard dataEnd64 <= UInt64(data.count) else {
             throw ZipError.invalidArchive
         }
 
-        let compressed = data.subdata(in: dataStart..<dataEnd)
+        let compressed = data.subdata(in: Int(dataStart64)..<Int(dataEnd64))
 
         switch entry.compressionMethod {
         case 0:
@@ -191,7 +231,7 @@ enum ZipArchive {
         }
         defer { inflateEnd(&stream) }
 
-        var output = Data(capacity: max(expectedSize, compressed.count * 2))
+        var output = Data(capacity: min(max(expectedSize, compressed.count * 2), 64 * 1024 * 1024))
         let chunkSize = 32 * 1024
         var buffer = [UInt8](repeating: 0, count: chunkSize)
 
@@ -217,6 +257,10 @@ enum ZipArchive {
 
                 let produced = chunkSize - Int(stream.avail_out)
                 if produced > 0 {
+                    if UInt64(output.count + produced) > maxSingleEntryBytes {
+                        status = Z_MEM_ERROR
+                        break
+                    }
                     output.append(contentsOf: buffer[0..<produced])
                 }
             } while status == Z_OK
@@ -229,10 +273,15 @@ enum ZipArchive {
         return output
     }
 
-    private static func sanitizeRelativePath(_ raw: String) -> String {
-        raw.split(separator: "/")
-            .filter { !$0.isEmpty && $0 != "." && $0 != ".." }
-            .joined(separator: "/")
+    private static func validateAndSanitizeRelativePath(_ raw: String) throws -> String {
+        if raw.hasPrefix("/") || raw.contains("\\") {
+            throw ZipError.unsafePath(raw)
+        }
+        let parts = raw.split(separator: "/")
+        if parts.contains("..") {
+            throw ZipError.unsafePath(raw)
+        }
+        return parts.filter { !$0.isEmpty && $0 != "." }.joined(separator: "/")
     }
 
     private static func readUInt16LE(_ data: Data, at offset: Int) -> UInt16 {

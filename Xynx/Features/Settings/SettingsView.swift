@@ -7,6 +7,18 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section("Kiểm tra & Chẩn đoán") {
+                    NavigationLink {
+                        CompatibilityView()
+                    } label: {
+                        Label("Kiểm tra tương thích chi tiết", systemImage: "checkmark.shield.fill")
+                    }
+
+                    ShareLink(item: appState.diagnosticsReportJSON) {
+                        Label("Xuất báo cáo chẩn đoán (JSON)", systemImage: "square.and.arrow.up")
+                    }
+                }
+
                 Section("Thông số thiết bị") {
                     LabeledContent("Hệ điều hành", value: "\(appState.compatibility.osName) \(appState.compatibility.osVersion)")
                     LabeledContent("Build", value: appState.compatibility.buildNumber)
@@ -14,6 +26,15 @@ struct SettingsView: View {
                     LabeledContent("RAM", value: appState.compatibility.formattedMemory)
                     LabeledContent("Dung lượng trống", value: "\(appState.compatibility.formattedFreeDisk) / \(appState.compatibility.formattedTotalDisk)")
                     LabeledContent("Môi trường", value: appState.compatibility.isSimulator ? "Simulator" : "Thiết bị thật")
+                }
+
+                Section("Dung lượng Workspace") {
+                    storageRow("Patch (.3105)", bytes: appState.storageBreakdown.patchesBytes)
+                    storageRow("Hình nền (.tendies)", bytes: appState.storageBreakdown.wallpapersBytes)
+                    storageRow("Containers", bytes: appState.storageBreakdown.containersBytes)
+                    storageRow("MobileGestalt / Tweaks", bytes: appState.storageBreakdown.tweaksBytes)
+                    storageRow("Bản sao lưu", bytes: appState.storageBreakdown.backupsBytes)
+                    storageRow("Bộ nhớ tạm (tmp/)", bytes: appState.storageBreakdown.tempCacheBytes)
                 }
 
                 Section("Lớp truy cập dữ liệu") {
@@ -71,9 +92,9 @@ struct SettingsView: View {
                 }
 
                 Section("Thông tin dự án") {
-                    LabeledContent("Phiên bản", value: "0.3.0 (Unsigned CI Build)")
+                    LabeledContent("Phiên bản", value: "0.4.0 (Unsigned CI Build)")
                     LabeledContent("Bundle ID", value: "com.xynx.app")
-                    LabeledContent("Định dạng hỗ trợ", value: ".3105, .tendies, .plist, .json")
+                    LabeledContent("Định dạng hỗ trợ", value: ".3105, .tendies, .plist, .json, .zip")
                 }
             }
             .scrollContentBackground(.hidden)
@@ -85,5 +106,10 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+
+    private func storageRow(_ title: String, bytes: Int64) -> some View {
+        LabeledContent(title, value: ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
+            .font(.subheadline)
     }
 }

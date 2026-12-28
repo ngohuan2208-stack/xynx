@@ -10,7 +10,7 @@ struct HomeView: View {
                 VStack(spacing: 16) {
                     XynxBannerHeader(
                         imageName: "HeroBanner",
-                        badge: "XYNX 0.3",
+                        badge: "XYNX 0.4",
                         badgeColor: .xynxAccent,
                         secondaryBadge: appState.accessProvider.capabilityLevel.displayTitle,
                         title: "Lõi thực tế & Minh bạch",
@@ -78,21 +78,27 @@ struct HomeView: View {
     }
 
     private var environmentCheckCard: some View {
-        XynxGlassCard(strokeColor: Color.orange.opacity(0.32), padding: 14) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Label("Kiểm tra khả năng thực thi", systemImage: "checkmark.shield.fill")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(.white)
-                    Spacer()
-                    XynxBadgePill(text: "CHỈ ĐỌC", color: .orange)
-                }
+        NavigationLink {
+            CompatibilityView()
+        } label: {
+            XynxGlassCard(strokeColor: Color.orange.opacity(0.32), padding: 14) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Label("Kiểm tra tương thích", systemImage: "checkmark.shield.fill")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(.white)
+                        Spacer()
+                        XynxBadgePill(text: "CHI TIẾT", color: .orange)
+                    }
 
-                Text(appState.compatibility.hotd0gReferenceNote)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    Text(appState.compatibility.hotd0gReferenceNote)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                }
             }
         }
+        .buttonStyle(.plain)
     }
 
     private var quickActionsGrid: some View {

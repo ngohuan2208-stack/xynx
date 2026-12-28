@@ -96,7 +96,13 @@ final class TendiesWallpaperManager {
         }
         try fileManager.copyItem(at: sourceURL, to: destinationURL)
 
-        let package = try inspectAndExtract(archiveURL: destinationURL)
+        let package: TendiesWallpaperPackage
+        do {
+            package = try inspectAndExtract(archiveURL: destinationURL)
+        } catch {
+            try? fileManager.removeItem(at: destinationURL)
+            throw error
+        }
 
         var catalog = loadCatalog().filter { $0.fileName != fileName }
         catalog.insert(package, at: 0)

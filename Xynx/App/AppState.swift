@@ -8,6 +8,7 @@ final class AppState: ObservableObject {
     let patchEngine: PatchEngine
     let gestaltEditor: MobileGestaltEditor
     let wallpaperManager: TendiesWallpaperManager
+    let respringService: RespringService
     let compatibility: SystemCompatibilityInfo
 
     @Published var patches: [PatchPackage] = []
@@ -16,6 +17,10 @@ final class AppState: ObservableObject {
     @Published var backups: [BackupSnapshot] = []
     @Published var gestaltEntries: [GestaltKeyEntry] = []
     @Published var gestaltBoolFlags: [String: Bool] = [:]
+    @Published var compatibilityChecks: [CompatibilityCheckItem] = []
+    @Published var storageBreakdown: WorkspaceStorageBreakdown = WorkspaceStorageBreakdown(
+        patchesBytes: 0, wallpapersBytes: 0, containersBytes: 0, tweaksBytes: 0, backupsBytes: 0, tempCacheBytes: 0
+    )
     @Published var temporaryCacheBytes: Int64 = 0
     @Published var workspaceBytes: Int64 = 0
     @Published var selectedTab: Tab = .home
@@ -32,13 +37,24 @@ final class AppState: ObservableObject {
     init() {
         let store = WorkspaceStore()
         let provider = WorkspaceOnlyAccessProvider(workspaceRoot: store.rootURL)
+        let info = SystemCompatibilityInfo.current()
         self.store = store
         self.accessProvider = provider
         self.patchEngine = PatchEngine(store: store, accessProvider: provider)
         self.gestaltEditor = MobileGestaltEditor(store: store)
         self.wallpaperManager = TendiesWallpaperManager(store: store, accessProvider: provider)
-        self.compatibility = SystemCompatibilityInfo.current()
+        self.respringService = RespringService(accessProvider: provider, compatibility: info)
+        self.compatibility = info
         refreshAll()
+    }
+
+    var diagnosticsReportJSON: String {
+        CompatibilityEvaluator.buildDiagnosticsJSON(
+            info: compatibility,
+            accessProvider: accessProvider,
+            items: compatibilityChecks,
+            storage: storageBreakdown
+        )
     }
 
     func refreshAll() {
@@ -48,8 +64,10 @@ final class AppState: ObservableObject {
         backups = store.loadBackups()
         gestaltEntries = gestaltEditor.loadAllEntries()
         gestaltBoolFlags = gestaltEditor.loadBoolFlags()
-        temporaryCacheBytes = store.calculateTemporaryCacheSize()
-        workspaceBytes = store.calculateWorkspaceSize()
+        compatibilityChecks = CompatibilityEvaluator.evaluate(info: compatibility, accessProvider: accessProvider)
+        storageBreakdown = store.storageBreakdown()
+        temporaryCacheBytes = storageBreakdown.tempCacheBytes
+        workspaceBytes = storageBreakdown.totalWorkspaceBytes
     }
 
     func showBanner(_ message: String) {
@@ -165,6 +183,28 @@ final class AppState: ObservableObject {
         }
     }
 
+    func setGestaltExtraValue(key: String, type: GestaltValueType, rawValue: String, asBinary: Bool) {
+        do {
+            let snapshot = try gestaltEditor.setExtraValue(key: key, type: type, rawValue: rawValue, saveAsBinary: asBinary)
+            refreshAll()
+            showBanner("Đã cập nhật khóa \"\(key)\" (\(type.rawValue)) — backup: \(snapshot.sha256?.prefix(8) ?? "").")
+        } catch {
+            showBanner("Không thể lưu khóa: \(error.localizedDescription)")
+        }
+    }
+
+    func deleteGestaltExtraKey(_ key: String, asBinary: Bool) {
+        do {
+            _ = try gestaltEditor.deleteExtraKey(key, saveAsBinary: asBinary)
+            refreshAll()
+            showBanner("Đã xóa khóa \"\(key)\" (bản cũ đã được sao lưu).")
+        } catch {
+            showBanner("Không thể xóa khóa: \(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - Backups & System Actions
+
     func restoreBackup(_ snapshot: BackupSnapshot) {
         do {
             let restored = try store.restoreBackup(snapshot)
@@ -187,10 +227,21 @@ final class AppState: ObservableObject {
         showBanner("Đã dọn bộ nhớ tạm của app: \(formatted).")
     }
 
-    /// Honest UI/state reload inside the app (does NOT claim to kill SpringBoard).
+    func triggerSafeRespringCheck() {
+        let result = respringService.triggerSafeRespring { [weak self] in
+            self?.refreshAll()
+        }
+        switch result {
+        case .unavailable(let reason):
+            showBanner("Respring hệ thống không khả dụng: \(reason)")
+        case .reloadedInApp(let message):
+            showBanner(message)
+        }
+    }
+
     func reloadAppState() {
         refreshAll()
-        showBanner("Đã tải lại toàn bộ dữ liệu và trạng thái workspace. Lưu ý: iOS App Sandbox không cho phép ép respring SpringBoard mà không có quyền hệ thống.")
+        showBanner("Đã tải lại toàn bộ dữ liệu, dung lượng và kiểm tra tương thích trong Xynx.")
     }
 }
 
