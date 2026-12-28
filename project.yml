@@ -1,0 +1,43 @@
+name: Xynx
+options:
+  bundleIdPrefix: com.xynx
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.9"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    ENABLE_BITCODE: false
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGNING_ALLOWED: false
+    CODE_SIGNING_REQUIRED: false
+    CODE_SIGN_IDENTITY: ""
+targets:
+  Xynx:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: Xynx
+        excludes:
+          - "**/*.md"
+    info:
+      path: Xynx/App/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.xynx.app
+        PRODUCT_NAME: Xynx
+        INFOPLIST_FILE: Xynx/App/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: BrandAccent
+        SUPPORTS_MACCATALYST: false
+        IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@executable_path/Frameworks"
+    scheme:
+      testTargets: []

@@ -1,0 +1,18 @@
+# Xcode & Swift
+build/
+DerivedData/
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+*.moved-aside
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# macOS
+.DS_Store
+
+# Signing
+*.p12
+*.mobileprovision
+*.cer
